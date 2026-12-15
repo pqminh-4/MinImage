@@ -42,6 +42,10 @@ pub struct AppPrefs {
     pub keep_in_tray: bool,
     pub full_bleed_cover: bool,
     pub recent_files: Vec<String>,
+    // Auto-Update preferences
+    pub auto_check_updates: bool,
+    pub last_update_check_unix: i64,
+    pub skipped_update_version: Option<String>,
 }
 
 impl Default for AppPrefs {
@@ -52,6 +56,9 @@ impl Default for AppPrefs {
             keep_in_tray: true,
             full_bleed_cover: false,
             recent_files: Vec::new(),
+            auto_check_updates: true,
+            last_update_check_unix: 0,
+            skipped_update_version: None,
         }
     }
 }

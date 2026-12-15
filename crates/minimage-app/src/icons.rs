@@ -165,3 +165,8 @@ pub const REFRESH: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0
   <path d="M20 6v5h-5M4 18v-5h5"/>
   <path d="M5.6 9A7.5 7.5 0 0 1 19.5 11M18.4 15A7.5 7.5 0 0 1 4.5 13"/>
 </svg>"##;
+
+pub const ARROW_UP_CIRCLE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="12" cy="12" r="9"/>
+  <path d="M12 16V8M8.5 11.5L12 8l3.5 3.5"/>
+</svg>"##;

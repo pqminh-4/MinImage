@@ -45,6 +45,16 @@ fn parse_launch_config() -> (InitialLaunchConfig, bool) {
                     i += 1;
                     continue;
                 }
+                "--post-update" => {
+                    cfg.post_update = true;
+                    i += 1;
+                    continue;
+                }
+                "--qa-update" => {
+                    cfg.qa_open_modal = Some(ModalKind::Update);
+                    i += 1;
+                    continue;
+                }
                 "--qa-capture" => {
                     if let Some(p) = args.get(i + 1) {
                         cfg.qa_capture_path = Some(PathBuf::from(p));
@@ -102,6 +112,11 @@ fn main() -> iced::Result {
     if quit_only {
         let _ = minimage_core::platform::single_instance::send_quit_to_primary();
         return Ok(());
+    }
+
+    // Restore previously open photo after a silent NSIS auto-update relaunch
+    if launch.post_update && launch.initial_image.is_none() {
+        launch.initial_image = minimage_core::updater::consume_relaunch_photo();
     }
 
     // Step 1 (CRITICAL FOR < 15 ms OPEN): Single-instance Named Pipe handoff BEFORE Iced/wgpu!

@@ -40,6 +40,11 @@ use minimage_core::platform::file_assoc::{
     register_and_open_minimage_default_apps, unregister_minimage_associations,
 };
 use minimage_core::platform::shell::{move_to_recycle_bin, reveal_in_explorer};
+use minimage_core::updater::{
+    active_manifest_url, check_for_update, cleanup_stale_installers,
+    download_installer_with_progress, is_auto_check_due, launch_silent_installer,
+    open_release_page, updates_dir, UpdateCheckOutcome, UpdateDownloadProgress,
+};
 use parking_lot::Mutex;
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -47,7 +52,8 @@ use crate::i18n::{format_bytes, AppPrefs};
 use crate::state::{
     AiCutoutDonePayload, AiSharpenDonePayload, AiSharpenStreamEvent, BackendServices, BatchPreset,
     BatchStreamEvent, CompressionPreviewPayload, DockTool, ExternalSignal, Message, MinImageApp,
-    ModalKind, ModelDownloadStreamEvent, OpenImageResult, SettingsTab,
+    ModalKind, ModelDownloadStreamEvent, OpenImageResult, SettingsTab, UpdateDownloadStreamEvent,
+    UpdateStatus,
 };
 use crate::viewport::camera::SpringCamera;
 use crate::viewport::shader_widget::{AeroViewportProgram, ViewportEvent};
@@ -62,6 +68,7 @@ pub static INITIAL_LAUNCH: OnceLock<InitialLaunchConfig> = OnceLock::new();
 #[derive(Debug, Clone, Default)]
 pub struct InitialLaunchConfig {
     pub initial_image: Option<PathBuf>,
+    pub post_update: bool,
     pub qa_capture_path: Option<PathBuf>,
     pub qa_open_tool: Option<DockTool>,
     pub qa_open_modal: Option<ModalKind>,
@@ -210,6 +217,9 @@ pub fn boot() -> (MinImageApp, Task<Message>) {
         privacy_last_scrub: None,
         privacy_bulk_results: Vec::new(),
 
+        update_status: UpdateStatus::Idle,
+        update_cancel: None,
+
         qa_capture_path: launch.qa_capture_path.clone(),
     };
 
@@ -258,14 +268,45 @@ pub fn boot() -> (MinImageApp, Task<Message>) {
         ),
     ];
 
+    let mut app = app;
+
     if let Some(path) = launch.initial_image {
         startup_tasks.push(Task::done(Message::OpenPath(path)));
+    }
+
+    if launch.post_update {
+        startup_tasks.push(Task::perform(
+            async {
+                let _ = tokio::task::spawn_blocking(cleanup_stale_installers).await;
+            },
+            |_| Message::ClosePopovers,
+        ));
+        let updated_msg = format!(
+            "✓ {} v{}!",
+            app.prefs.lang.t("Đã cập nhật thành công lên MinImage", "Successfully updated to MinImage"),
+            env!("CARGO_PKG_VERSION")
+        );
+        startup_tasks.push(notify_toast(&mut app, updated_msg, false));
+    } else if launch.qa_capture_path.is_some() && launch.qa_open_modal == Some(ModalKind::Update) {
+        // Immediate check when running visual QA on the Update modal with local mock manifest
+        startup_tasks.push(Task::done(Message::CheckForUpdatesManual));
+    } else if app.prefs.auto_check_updates
+        && launch.qa_capture_path.is_none()
+        && is_auto_check_due(app.prefs.last_update_check_unix, now_unix_secs())
+    {
+        // Delay 2.5s so auto-update check has 0 ms impact on the 50 ms startup path!
+        startup_tasks.push(Task::perform(
+            async {
+                tokio::time::sleep(Duration::from_millis(2500)).await;
+            },
+            |_| Message::AutoCheckUpdateTrigger,
+        ));
     }
 
     if launch.qa_capture_path.is_some() {
         startup_tasks.push(Task::perform(
             async {
-                tokio::time::sleep(Duration::from_millis(1100)).await;
+                tokio::time::sleep(Duration::from_millis(1200)).await;
             },
             |_| Message::QaCaptureTrigger,
         ));
@@ -1124,7 +1165,7 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
                     )
                 }
                 ModalKind::CommandPalette => operation::focus(Id::new("cmd_palette_input")),
-                ModalKind::ConfirmDelete => Task::none(),
+                ModalKind::ConfirmDelete | ModalKind::Update => Task::none(),
             }
         }
         Message::OpenSettingsOnTab(tab) => {
@@ -2610,6 +2651,262 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
             Task::none()
         }
 
+        // ── Auto-Updater (GitHub Releases + latest.json + Silent NSIS) ─────
+        Message::AutoCheckUpdateTrigger => {
+            if !app.prefs.auto_check_updates
+                || matches!(
+                    app.update_status,
+                    UpdateStatus::Checking
+                        | UpdateStatus::Downloading { .. }
+                        | UpdateStatus::ReadyToInstall { .. }
+                        | UpdateStatus::Installing
+                )
+            {
+                return Task::none();
+            }
+            Task::perform(
+                async { check_for_update(env!("CARGO_PKG_VERSION")).await },
+                |result| Message::UpdateCheckFinished {
+                    manual: false,
+                    result,
+                },
+            )
+        }
+        Message::CheckForUpdatesManual => {
+            if matches!(
+                app.update_status,
+                UpdateStatus::Downloading { .. } | UpdateStatus::Installing
+            ) {
+                app.modal = Some(ModalKind::Update);
+                return Task::none();
+            }
+            app.update_status = UpdateStatus::Checking;
+            Task::perform(
+                async { check_for_update(env!("CARGO_PKG_VERSION")).await },
+                |result| Message::UpdateCheckFinished {
+                    manual: true,
+                    result,
+                },
+            )
+        }
+        Message::UpdateCheckFinished { manual, result } => {
+            let lang = app.prefs.lang;
+            match result {
+                Ok(UpdateCheckOutcome::Available(info)) => {
+                    app.prefs.last_update_check_unix = now_unix_secs();
+                    app.prefs.save();
+                    if !manual
+                        && app.prefs.skipped_update_version.as_deref()
+                            == Some(info.version.as_str())
+                    {
+                        app.update_status = UpdateStatus::Idle;
+                        return Task::none();
+                    }
+                    app.update_status = UpdateStatus::Available(info);
+                    if manual {
+                        app.modal = Some(ModalKind::Update);
+                    }
+                    Task::none()
+                }
+                Ok(UpdateCheckOutcome::UpToDate { latest, .. }) => {
+                    app.prefs.last_update_check_unix = now_unix_secs();
+                    app.prefs.save();
+                    app.update_status = UpdateStatus::UpToDate(latest);
+                    if manual {
+                        return notify_toast(
+                            app,
+                            format!(
+                                "✓ {} (v{})",
+                                lang.t("Bạn đang dùng phiên bản mới nhất", "MinImage is up to date"),
+                                env!("CARGO_PKG_VERSION")
+                            ),
+                            false,
+                        );
+                    }
+                    Task::none()
+                }
+                Err(err) => {
+                    if manual {
+                        app.update_status = UpdateStatus::Error(err.clone());
+                        return notify_toast(
+                            app,
+                            format!(
+                                "{}: {err}",
+                                lang.t("Không thể kiểm tra cập nhật", "Update check failed")
+                            ),
+                            true,
+                        );
+                    }
+                    // Silent background check never annoys the user when offline
+                    if matches!(app.update_status, UpdateStatus::Checking) {
+                        app.update_status = UpdateStatus::Idle;
+                    }
+                    Task::none()
+                }
+            }
+        }
+        Message::StartUpdateDownload => {
+            let info = match &app.update_status {
+                UpdateStatus::Available(info) => info.clone(),
+                UpdateStatus::ReadyToInstall { .. } => {
+                    return update(app, Message::InstallDownloadedUpdate);
+                }
+                _ => return Task::none(),
+            };
+            let cancel = Arc::new(AtomicBool::new(false));
+            app.update_cancel = Some(Arc::clone(&cancel));
+            app.update_status = UpdateStatus::Downloading {
+                info: info.clone(),
+                progress: UpdateDownloadProgress {
+                    downloaded_bytes: 0,
+                    total_bytes: info.windows_x64.size_bytes,
+                    percent: 0.0,
+                    speed_bps: 0.0,
+                    status: "downloading".to_string(),
+                },
+            };
+
+            let (_, allow_local) = active_manifest_url();
+            let dest_dir = updates_dir();
+
+            let s = stream::channel(32, async move |mut output| {
+                let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+                let dl = tokio::spawn(async move {
+                    let tx_p = tx.clone();
+                    let res = download_installer_with_progress(
+                        &info,
+                        &dest_dir,
+                        allow_local,
+                        cancel,
+                        move |prog| {
+                            let _ = tx_p.send(UpdateDownloadStreamEvent::Progress(prog));
+                        },
+                    )
+                    .await;
+                    let _ = tx.send(UpdateDownloadStreamEvent::Done(res));
+                });
+                while let Some(ev) = rx.recv().await {
+                    let _ = output.send(ev).await;
+                }
+                let _ = dl.await;
+            });
+
+            Task::run(s, Message::UpdateDownloadStream)
+        }
+        Message::CancelUpdateDownload => {
+            if let Some(flag) = &app.update_cancel {
+                flag.store(true, Ordering::SeqCst);
+            }
+            Task::none()
+        }
+        Message::UpdateDownloadStream(ev) => match ev {
+            UpdateDownloadStreamEvent::Progress(progress) => {
+                if let UpdateStatus::Downloading { info, .. } = &app.update_status {
+                    app.update_status = UpdateStatus::Downloading {
+                        info: info.clone(),
+                        progress,
+                    };
+                }
+                Task::none()
+            }
+            UpdateDownloadStreamEvent::Done(res) => {
+                app.update_cancel = None;
+                let maybe_info = match &app.update_status {
+                    UpdateStatus::Downloading { info, .. } => Some(info.clone()),
+                    UpdateStatus::Available(info) => Some(info.clone()),
+                    _ => None,
+                };
+                let lang = app.prefs.lang;
+                match res {
+                    Ok(installer_path) => {
+                        if let Some(info) = maybe_info {
+                            app.update_status = UpdateStatus::ReadyToInstall {
+                                info: info.clone(),
+                                installer_path,
+                            };
+                            notify_toast(
+                                app,
+                                format!(
+                                    "✓ {} v{} (SHA-256 OK)",
+                                    lang.t("Đã tải & xác thực xong", "Verified download ready"),
+                                    info.version
+                                ),
+                                false,
+                            )
+                        } else {
+                            Task::none()
+                        }
+                    }
+                    Err(err) => {
+                        if err == "Cancelled" {
+                            if let Some(info) = maybe_info {
+                                app.update_status = UpdateStatus::Available(info);
+                            } else {
+                                app.update_status = UpdateStatus::Idle;
+                            }
+                            notify_toast(
+                                app,
+                                lang.t("Đã hủy tải bản cập nhật", "Update download cancelled"),
+                                false,
+                            )
+                        } else {
+                            app.update_status = UpdateStatus::Error(err.clone());
+                            notify_toast(app, err, true)
+                        }
+                    }
+                }
+            }
+        },
+        Message::InstallDownloadedUpdate => {
+            let (installer_path, expected_sha) = match &app.update_status {
+                UpdateStatus::ReadyToInstall {
+                    info,
+                    installer_path,
+                } => (installer_path.clone(), info.windows_x64.sha256.clone()),
+                _ => return Task::none(),
+            };
+            match launch_silent_installer(
+                &installer_path,
+                &expected_sha,
+                app.current_path.as_deref(),
+            ) {
+                Ok(()) => {
+                    app.update_status = UpdateStatus::Installing;
+                    iced::exit()
+                }
+                Err(e) => {
+                    app.update_status = UpdateStatus::Error(e.clone());
+                    notify_toast(app, e, true)
+                }
+            }
+        }
+        Message::SkipUpdateVersion(ver) => {
+            app.prefs.skipped_update_version = Some(ver.clone());
+            app.prefs.save();
+            app.update_status = UpdateStatus::Idle;
+            app.modal = None;
+            let lang = app.prefs.lang;
+            notify_toast(
+                app,
+                format!(
+                    "{} v{ver}",
+                    lang.t("Đã bỏ qua thông báo phiên bản", "Skipped update notifications for")
+                ),
+                false,
+            )
+        }
+        Message::OpenReleasePage(url) => {
+            if let Err(e) = open_release_page(&url) {
+                return notify_toast(app, e, true);
+            }
+            Task::none()
+        }
+        Message::ToggleAutoCheckUpdates(v) => {
+            app.prefs.auto_check_updates = v;
+            app.prefs.save();
+            Task::none()
+        }
+
         // ── Optional Automated DX12 Visual QA Screenshot ───────────────────
         Message::QaCaptureTrigger => {
             if let Some(id) = app.window_id {
@@ -3045,6 +3342,13 @@ fn notify_toast(app: &mut MinImageApp, msg: impl Into<String>, is_error: bool) -
         },
         Message::ToastExpired,
     )
+}
+
+fn now_unix_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 /// Extension trait for clean case-insensitive Windows Path comparison.

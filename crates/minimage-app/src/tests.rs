@@ -19,7 +19,7 @@ use crate::app::{camera_transform_orientation, update};
 use crate::i18n::{AppPrefs, Lang};
 use crate::state::{
     BackendServices, BatchPreset, DockTool, Message, MinImageApp, ModalKind, OpenImageResult,
-    SettingsTab,
+    SettingsTab, UpdateStatus,
 };
 use crate::viewport::camera::SpringCamera;
 
@@ -67,6 +67,9 @@ fn make_test_app() -> MinImageApp {
             full_bleed_cover: false,
             cache_budget_mb: 256,
             recent_files: Vec::new(),
+            auto_check_updates: true,
+            last_update_check_unix: 0,
+            skipped_update_version: None,
         },
         started_at: Instant::now(),
         last_tick_at: None,
@@ -159,6 +162,9 @@ fn make_test_app() -> MinImageApp {
         privacy_busy: false,
         privacy_last_scrub: None,
         privacy_bulk_results: Vec::new(),
+
+        update_status: UpdateStatus::Idle,
+        update_cancel: None,
 
         qa_capture_path: None,
     }
@@ -383,4 +389,59 @@ fn test_batch_presets_and_format_reset_lossless_cleanly() {
     assert!(app.batch_encode.lossless);
     let _ = update(&mut app, Message::BatchSetFormat(OutputFormat::Webp));
     assert!(!app.batch_encode.lossless);
+}
+
+#[test]
+fn test_updater_skip_version_and_manual_override() {
+    use minimage_core::updater::{UpdateCheckOutcome, UpdateReleaseInfo, WindowsInstallerAsset};
+
+    let mut app = make_test_app();
+    let sample_info = UpdateReleaseInfo {
+        version: "2.1.0".to_string(),
+        published_at: "2026-12-20T09:00:00Z".to_string(),
+        min_supported_version: None,
+        notes_vi: "- Tinh nang moi".to_string(),
+        notes_en: "- New feature".to_string(),
+        release_page_url: "https://github.com/pqminh-4/MinImage/releases/tag/v2.1.0".to_string(),
+        windows_x64: WindowsInstallerAsset {
+            url: "https://github.com/pqminh-4/MinImage/releases/download/v2.1.0/MinImage_2.1.0_x64-setup.exe".to_string(),
+            sha256: "b".repeat(64),
+            size_bytes: 23_000_000,
+            file_name: "MinImage_2.1.0_x64-setup.exe".to_string(),
+        },
+    };
+
+    // Background auto-check finds 2.1.0 -> shows subtle badge without forcefully opening modal
+    let _ = update(
+        &mut app,
+        Message::UpdateCheckFinished {
+            manual: false,
+            result: Ok(UpdateCheckOutcome::Available(sample_info.clone())),
+        },
+    );
+    assert!(matches!(app.update_status, UpdateStatus::Available(_)));
+    assert_eq!(app.modal, None);
+
+    // User skips 2.1.0 -> auto-check must stay Idle silently
+    let _ = update(&mut app, Message::SkipUpdateVersion("2.1.0".to_string()));
+    assert!(matches!(app.update_status, UpdateStatus::Idle));
+    let _ = update(
+        &mut app,
+        Message::UpdateCheckFinished {
+            manual: false,
+            result: Ok(UpdateCheckOutcome::Available(sample_info.clone())),
+        },
+    );
+    assert!(matches!(app.update_status, UpdateStatus::Idle));
+
+    // Manual check MUST override skipped version and open Update modal directly!
+    let _ = update(
+        &mut app,
+        Message::UpdateCheckFinished {
+            manual: true,
+            result: Ok(UpdateCheckOutcome::Available(sample_info)),
+        },
+    );
+    assert!(matches!(app.update_status, UpdateStatus::Available(_)));
+    assert_eq!(app.modal, Some(ModalKind::Update));
 }

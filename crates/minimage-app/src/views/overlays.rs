@@ -4,7 +4,7 @@ use iced::widget::{
 use iced::{Alignment, Color, ContentFit, Element, Length, Padding};
 
 use crate::icons;
-use crate::state::{DockTool, Message, MinImageApp, ModalKind};
+use crate::state::{DockTool, Message, MinImageApp, ModalKind, UpdateStatus};
 use crate::theme;
 
 /// Minimal floating top-left brand mark, draggable top chrome, and top-right window controls.
@@ -34,7 +34,61 @@ pub fn view_top_chrome(app: &MinImageApp) -> Element<'_, Message> {
     .on_press(Message::DragWindow)
     .on_double_click(Message::ToggleMaximizeWindow);
 
+    let update_pill: Element<'_, Message> = match &app.update_status {
+        UpdateStatus::Available(info) => button(
+            row![
+                icons::icon(icons::ARROW_UP_CIRCLE, 13.0, Color::from_rgb(0.86, 1.0, 0.94)),
+                text(format!("v{}", info.version))
+                    .size(11)
+                    .font(theme::mono_medium())
+                    .color(Color::from_rgb(0.92, 1.0, 0.96)),
+            ]
+            .spacing(5)
+            .align_y(Alignment::Center),
+        )
+        .padding([4, 10])
+        .style(theme::emerald_glass_pill)
+        .on_press(Message::OpenModal(ModalKind::Update))
+        .into(),
+        UpdateStatus::Downloading { progress, .. } => button(
+            row![
+                icons::icon(icons::DOWNLOAD, 12.5, theme::SKY_ACCENT),
+                text(format!("{:.0}%", progress.percent))
+                    .size(11)
+                    .font(theme::mono_medium())
+                    .color(Color::WHITE),
+            ]
+            .spacing(5)
+            .align_y(Alignment::Center),
+        )
+        .padding([4, 10])
+        .style(theme::glass_chip_button(true))
+        .on_press(Message::OpenModal(ModalKind::Update))
+        .into(),
+        UpdateStatus::ReadyToInstall { info, .. } => button(
+            row![
+                icons::icon(icons::REFRESH, 12.5, Color::from_rgb(0.86, 1.0, 0.94)),
+                text(format!(
+                    "{} v{}",
+                    lang.t("Cập nhật", "Update"),
+                    info.version
+                ))
+                .size(11)
+                .font(theme::ui_semibold())
+                .color(Color::from_rgb(0.92, 1.0, 0.96)),
+            ]
+            .spacing(5)
+            .align_y(Alignment::Center),
+        )
+        .padding([4, 10])
+        .style(theme::emerald_glass_pill)
+        .on_press(Message::OpenModal(ModalKind::Update))
+        .into(),
+        _ => Space::new().width(0).into(),
+    };
+
     let win_controls = row![
+        update_pill,
         button(icons::icon(icons::SEARCH, 14.0, theme::TEXT_SECONDARY))
             .padding([5, 7])
             .style(theme::ghost_button(false))

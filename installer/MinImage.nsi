@@ -6,7 +6,9 @@ Unicode True
 !include "FileFunc.nsh"
 
 !define APP_NAME "MinImage"
-!define APP_VERSION "2.0.0"
+!ifndef APP_VERSION
+  !define APP_VERSION "2.1.0"
+!endif
 !define APP_PUBLISHER "MinImage Studio"
 !define APP_DESC "Aero Prism Native DX12 Image Viewer (RAW, HEIC, AVIF, WebP, PSD), Batch Compressor & Offline AI Studio"
 !define APP_EXE "minimage.exe"
@@ -96,11 +98,16 @@ Section "MinImage Native DX12" SecMain
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
-  ; Shortcuts
+  ; Shortcuts (during silent auto-update, preserve user's Desktop choice if they removed the shortcut)
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
   CreateShortcut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
   CreateShortcut "$SMPROGRAMS\${APP_NAME}\Uninstall ${APP_NAME}.lnk" "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
+  IfSilent check_desktop_silent create_desktop_lnk
+  check_desktop_silent:
+    IfFileExists "$DESKTOP\${APP_NAME}.lnk" create_desktop_lnk skip_desktop_lnk
+  create_desktop_lnk:
+    CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
+  skip_desktop_lnk:
 
   ; Add/Remove Programs Metadata
   WriteRegStr HKCU "Software\MinImage" "InstallDir" "$INSTDIR"
@@ -195,6 +202,14 @@ Section "MinImage Native DX12" SecMain
 
   ; Notify Windows Shell immediately (SHCNE_ASSOCCHANGED)
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+
+  ; Seamless relaunch after silent auto-update (`/S /RELAUNCH /D=<dir>`)
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/RELAUNCH" $R1
+  IfErrors skip_relaunch
+    Exec '"$INSTDIR\${APP_EXE}" --post-update'
+  skip_relaunch:
 SectionEnd
 
 Section "Uninstall"

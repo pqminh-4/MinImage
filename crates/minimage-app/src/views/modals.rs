@@ -8,7 +8,7 @@ use minimage_core::platform::file_assoc::ALL_EXT_SPECS;
 
 use crate::i18n::{format_bytes, Lang};
 use crate::icons;
-use crate::state::{DockTool, Message, MinImageApp, ModalKind, SettingsTab};
+use crate::state::{DockTool, Message, MinImageApp, ModalKind, SettingsTab, UpdateStatus};
 use crate::theme;
 
 /// Centered VisionOS Frosted Glass Modals (`glass_regions[5]`):
@@ -24,6 +24,7 @@ pub fn view_active_modal(app: &MinImageApp) -> Option<Element<'_, Message>> {
         ModalKind::AiModels => view_ai_models_modal(app),
         ModalKind::CommandPalette => view_command_palette(app),
         ModalKind::ConfirmDelete => view_confirm_delete_modal(app),
+        ModalKind::Update => view_update_modal(app),
     };
 
     let card = container(inner)
@@ -510,12 +511,120 @@ fn view_general_tab(app: &MinImageApp) -> Element<'_, Message> {
             .align_y(Alignment::Center),
         );
 
+    let update_status_label = match &app.update_status {
+        UpdateStatus::Idle => lang
+            .t("Tự động kiểm tra mỗi 12 giờ từ GitHub Releases", "Checks GitHub Releases every 12h")
+            .to_string(),
+        UpdateStatus::Checking => lang
+            .t("Đang kiểm tra bản cập nhật mới...", "Checking for updates...")
+            .to_string(),
+        UpdateStatus::UpToDate(_) => lang
+            .t("Bạn đang dùng phiên bản mới nhất ✓", "You are on the latest version ✓")
+            .to_string(),
+        UpdateStatus::Available(info) => format!(
+            "{} v{} ({})",
+            lang.t("Có phiên bản mới", "New version available"),
+            info.version,
+            format_bytes(info.windows_x64.size_bytes)
+        ),
+        UpdateStatus::Downloading { info, progress } => format!(
+            "{} v{} · {:.0}%",
+            lang.t("Đang tải", "Downloading"),
+            info.version,
+            progress.percent
+        ),
+        UpdateStatus::ReadyToInstall { info, .. } => format!(
+            "{} v{} (SHA-256 ✓)",
+            lang.t("Sẵn sàng cài đặt", "Ready to install"),
+            info.version
+        ),
+        UpdateStatus::Installing => lang
+            .t("Đang khởi chạy trình cài đặt im lặng...", "Launching silent updater...")
+            .to_string(),
+        UpdateStatus::Error(e) => format!("{}: {e}", lang.t("Lỗi kiểm tra", "Check error")),
+    };
+
+    let update_action_btn: Element<'_, Message> = match &app.update_status {
+        UpdateStatus::Available(info) => button(
+            text(format!("{} v{}", lang.t("Xem bản", "View"), info.version))
+                .size(12)
+                .font(theme::ui_semibold())
+                .color(theme::TEXT_DARK),
+        )
+        .padding([7, 14])
+        .style(theme::luminous_white_cta)
+        .on_press(Message::OpenModal(ModalKind::Update))
+        .into(),
+        UpdateStatus::Downloading { .. } | UpdateStatus::ReadyToInstall { .. } => button(
+            text(lang.t("Mở cửa sổ cập nhật", "Open Update Window"))
+                .size(12)
+                .font(theme::ui_semibold()),
+        )
+        .padding([7, 14])
+        .style(theme::emerald_glass_pill)
+        .on_press(Message::OpenModal(ModalKind::Update))
+        .into(),
+        UpdateStatus::Checking => button(
+            text(lang.t("Đang kiểm tra...", "Checking...")).size(12),
+        )
+        .padding([7, 14])
+        .style(theme::glass_chip_button(false))
+        .into(),
+        _ => button(
+            row![
+                icons::icon(icons::REFRESH, 13.0, theme::TEXT_PRIMARY),
+                text(lang.t("Kiểm tra bản cập nhật ngay", "Check for Updates Now")).size(12),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        )
+        .padding([7, 14])
+        .style(theme::glass_chip_button(false))
+        .on_press(Message::CheckForUpdatesManual)
+        .into(),
+    };
+
+    let update_card = container(
+        column![
+            row![
+                icons::icon(icons::ARROW_UP_CIRCLE, 15.0, theme::EMERALD_BRIGHT),
+                text(lang.t("CẬP NHẬT TỰ ĐỘNG (GITHUB RELEASES)", "AUTO-UPDATE (GITHUB RELEASES)"))
+                    .size(10)
+                    .font(theme::mono_medium())
+                    .color(theme::TEXT_MUTED),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+            checkbox(app.prefs.auto_check_updates)
+                .label(lang.t(
+                    "Tự động kiểm tra phiên bản mới ở nền (mỗi 12 giờ, không làm chậm khởi động)",
+                    "Automatically check for updates in background (every 12h, zero startup impact)"
+                ))
+                .on_toggle(Message::ToggleAutoCheckUpdates)
+                .text_size(12.5)
+                .size(16),
+            row![
+                text(update_status_label)
+                    .size(11.5)
+                    .color(theme::TEXT_SECONDARY),
+                Space::new().width(Length::Fill),
+                update_action_btn,
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(10),
+    )
+    .width(Length::Fill)
+    .padding(14)
+    .style(theme::inner_glass_card);
+
     let card = container(inner_col)
         .width(Length::Fill)
         .padding(16)
         .style(theme::inner_glass_card);
 
-    card.into()
+    column![update_card, card].spacing(12).into()
 }
 
 // ── Offline AI Model Manager Modal ──────────────────────────────────────────
@@ -807,6 +916,11 @@ pub fn build_command_entries(lang: Lang) -> Vec<CommandEntry> {
             shortcut: "",
             message: Message::OpenModal(ModalKind::AiModels),
         },
+        CommandEntry {
+            label: lang.t("Kiểm tra bản cập nhật MinImage mới", "Check for MinImage Updates").to_string(),
+            shortcut: "",
+            message: Message::CheckForUpdatesManual,
+        },
     ]
 }
 
@@ -916,6 +1030,430 @@ fn view_confirm_delete_modal(app: &MinImageApp) -> Element<'_, Message> {
         .align_y(Alignment::Center),
     ]
     .spacing(10)
+    .into()
+}
+
+fn view_update_modal(app: &MinImageApp) -> Element<'_, Message> {
+    let lang = app.prefs.lang;
+    let current_ver = env!("CARGO_PKG_VERSION");
+
+    let header = row![
+        icons::icon(icons::ARROW_UP_CIRCLE, 19.0, theme::EMERALD_BRIGHT),
+        text(lang.t("Cập nhật MinImage", "MinImage Update"))
+            .size(16.5)
+            .font(theme::ui_semibold())
+            .color(Color::WHITE),
+        Space::new().width(Length::Fill),
+        button(icons::icon(icons::WIN_CLOSE, 13.0, theme::TEXT_SECONDARY))
+            .padding([6, 8])
+            .style(theme::ghost_button(false))
+            .on_press(Message::CloseModal),
+    ]
+    .spacing(10)
+    .align_y(Alignment::Center);
+
+    let body: Element<'_, Message> = match &app.update_status {
+        UpdateStatus::Checking => container(
+            column![
+                text(lang.t(
+                    "Đang kết nối GitHub Releases (latest.json)...",
+                    "Checking GitHub Releases (latest.json)..."
+                ))
+                .size(13)
+                .color(theme::TEXT_PRIMARY),
+                text(format!("v{current_ver}"))
+                    .size(11.5)
+                    .font(theme::mono_medium())
+                    .color(theme::TEXT_MUTED),
+            ]
+            .spacing(6)
+            .align_x(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center)
+        .into(),
+
+        UpdateStatus::UpToDate(latest) => column![
+            container(
+                column![
+                    text(lang.t("Bạn đang dùng phiên bản mới nhất!", "MinImage is up to date!"))
+                        .size(14.5)
+                        .font(theme::ui_semibold())
+                        .color(theme::EMERALD_BRIGHT),
+                    text(format!("v{current_ver} (Latest: v{latest})"))
+                        .size(12)
+                        .font(theme::mono_medium())
+                        .color(theme::TEXT_SECONDARY),
+                ]
+                .spacing(6)
+            )
+            .width(Length::Fill)
+            .padding(16)
+            .style(theme::inner_glass_card),
+            Space::new().height(Length::Fill),
+            row![
+                Space::new().width(Length::Fill),
+                button(text(lang.t("Kiểm tra lại", "Check Again")).size(12))
+                    .padding([8, 14])
+                    .style(theme::glass_chip_button(false))
+                    .on_press(Message::CheckForUpdatesManual),
+                button(
+                    text(lang.t("Đóng", "Close"))
+                        .size(12.5)
+                        .font(theme::ui_semibold())
+                        .color(theme::TEXT_DARK)
+                )
+                .padding([8, 18])
+                .style(theme::luminous_white_cta)
+                .on_press(Message::CloseModal),
+            ]
+            .spacing(8),
+        ]
+        .spacing(12)
+        .into(),
+
+        UpdateStatus::Error(err) => column![
+            container(
+                column![
+                    text(lang.t("Không thể hoàn tất cập nhật", "Update Error"))
+                        .size(13.5)
+                        .font(theme::ui_semibold())
+                        .color(theme::ROSE_DANGER),
+                    text(err).size(12).color(theme::TEXT_SECONDARY),
+                ]
+                .spacing(6)
+            )
+            .width(Length::Fill)
+            .padding(14)
+            .style(theme::inner_glass_card),
+            Space::new().height(Length::Fill),
+            row![
+                Space::new().width(Length::Fill),
+                button(text(lang.t("Đóng", "Close")).size(12))
+                    .padding([8, 14])
+                    .style(theme::glass_chip_button(false))
+                    .on_press(Message::CloseModal),
+                button(
+                    text(lang.t("Thử kiểm tra lại", "Retry Check"))
+                        .size(12.5)
+                        .font(theme::ui_semibold())
+                        .color(theme::TEXT_DARK)
+                )
+                .padding([8, 16])
+                .style(theme::luminous_white_cta)
+                .on_press(Message::CheckForUpdatesManual),
+            ]
+            .spacing(8),
+        ]
+        .spacing(12)
+        .into(),
+
+        UpdateStatus::Available(info)
+        | UpdateStatus::Downloading { info, .. }
+        | UpdateStatus::ReadyToInstall { info, .. } => {
+            let notes = match lang {
+                Lang::Vi if !info.notes_vi.trim().is_empty() => info.notes_vi.as_str(),
+                Lang::En if !info.notes_en.trim().is_empty() => info.notes_en.as_str(),
+                _ if !info.notes_en.trim().is_empty() => info.notes_en.as_str(),
+                _ if !info.notes_vi.trim().is_empty() => info.notes_vi.as_str(),
+                _ => lang.t(
+                    "Bản phát hành cải thiện hiệu năng, độ ổn định và tính năng mới.",
+                    "Performance improvements, stability fixes, and new features.",
+                ),
+            };
+
+            let date_short = info
+                .published_at
+                .split('T')
+                .next()
+                .unwrap_or("")
+                .to_string();
+
+            let mut meta_row = row![
+                container(
+                    text(format!("v{current_ver}  →  v{}", info.version))
+                        .size(12)
+                        .font(theme::mono_medium())
+                        .color(theme::EMERALD_BRIGHT)
+                )
+                .padding([4, 10])
+                .style(theme::badge_pill(
+                    Color::from_rgba(0.18, 0.68, 0.48, 0.24),
+                    Color::from_rgba(0.42, 0.92, 0.72, 0.50),
+                    theme::EMERALD_BRIGHT
+                )),
+                text(format_bytes(info.windows_x64.size_bytes))
+                    .size(11.5)
+                    .font(theme::mono_medium())
+                    .color(theme::TEXT_SECONDARY),
+                container(
+                    text("SHA-256")
+                        .size(10)
+                        .font(theme::mono_medium())
+                        .color(theme::SKY_ACCENT)
+                )
+                .padding([3, 8])
+                .style(theme::badge_pill(
+                    Color::from_rgba(0.36, 0.66, 1.0, 0.18),
+                    Color::from_rgba(0.46, 0.76, 1.0, 0.40),
+                    theme::SKY_ACCENT
+                )),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center);
+
+            if !date_short.is_empty() {
+                meta_row = meta_row.push(Space::new().width(Length::Fill)).push(
+                    text(date_short)
+                        .size(11)
+                        .font(theme::mono_medium())
+                        .color(theme::TEXT_MUTED),
+                );
+            }
+
+            let notes_card = container(
+                scrollable(
+                    column![
+                        text(lang.t("CÓ GÌ MỚI TRONG PHIÊN BẢN NÀY", "WHAT'S NEW"))
+                            .size(10)
+                            .font(theme::mono_medium())
+                            .color(theme::TEXT_MUTED),
+                        text(notes).size(12.5).color(theme::TEXT_PRIMARY),
+                    ]
+                    .spacing(7)
+                    .padding(Padding {
+                        top: 0.0,
+                        right: 6.0,
+                        bottom: 2.0,
+                        left: 0.0,
+                    }),
+                )
+                .height(Length::Fill)
+                .style(theme::glass_scrollable),
+            )
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .padding(14)
+            .style(theme::inner_glass_card);
+
+            let progress_area: Element<'_, Message> = match &app.update_status {
+                UpdateStatus::Downloading { progress, .. } => {
+                    let pct_u16 = (progress.percent.clamp(0.0, 100.0) * 10.0).round() as u16;
+                    let fill_part = pct_u16.max(8);
+                    let rem_part = 1000u16.saturating_sub(fill_part);
+
+                    let bar = container(
+                        row![
+                            container(Space::new())
+                                .width(Length::FillPortion(fill_part))
+                                .height(Length::Fixed(6.0))
+                                .style(|_t| container::Style {
+                                    background: Some(iced::Background::Color(theme::EMERALD_BRIGHT)),
+                                    border: iced::Border {
+                                        radius: 999.0.into(),
+                                        ..Default::default()
+                                    },
+                                    ..Default::default()
+                                }),
+                            Space::new().width(Length::FillPortion(rem_part.max(1))),
+                        ]
+                        .width(Length::Fill),
+                    )
+                    .width(Length::Fill)
+                    .height(Length::Fixed(6.0))
+                    .style(|_t| container::Style {
+                        background: Some(iced::Background::Color(Color::from_rgba(
+                            1.0, 1.0, 1.0, 0.14,
+                        ))),
+                        border: iced::Border {
+                            radius: 999.0.into(),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    });
+
+                    let speed_mb = progress.speed_bps / (1024.0 * 1024.0);
+                    let stage_txt = if progress.status == "verifying" {
+                        lang.t("Đang xác thực toàn vẹn SHA-256...", "Verifying SHA-256 checksum...")
+                            .to_string()
+                    } else {
+                        format!(
+                            "{} / {} · {:.1} MB/s ({:.0}%)",
+                            format_bytes(progress.downloaded_bytes),
+                            format_bytes(progress.total_bytes.max(progress.downloaded_bytes)),
+                            speed_mb,
+                            progress.percent
+                        )
+                    };
+
+                    column![
+                        bar,
+                        text(stage_txt)
+                            .size(11)
+                            .font(theme::mono_medium())
+                            .color(theme::SKY_ACCENT),
+                    ]
+                    .spacing(6)
+                    .into()
+                }
+                UpdateStatus::ReadyToInstall { .. } => text(lang.t(
+                    "✓ Đã xác thực SHA-256 khớp 100%. Bấm bên dưới để nâng cấp im lặng (không hiện UAC) và tự mở lại đúng ảnh hiện tại.",
+                    "✓ SHA-256 verified 100%. Click below for silent zero-UAC upgrade and automatic relaunch to your current photo."
+                ))
+                .size(11.5)
+                .color(theme::EMERALD_BRIGHT)
+                .into(),
+                _ => Space::new().height(0).into(),
+            };
+
+            let mut footer = row![].spacing(8).align_y(Alignment::Center);
+
+            if !info.release_page_url.is_empty() {
+                footer = footer.push(
+                    button(
+                        row![
+                            icons::icon(icons::EXTERNAL_LINK, 12.5, theme::TEXT_SECONDARY),
+                            text("GitHub").size(11.5).color(theme::TEXT_SECONDARY),
+                        ]
+                        .spacing(5)
+                        .align_y(Alignment::Center),
+                    )
+                    .padding([7, 10])
+                    .style(theme::ghost_button(false))
+                    .on_press(Message::OpenReleasePage(info.release_page_url.clone())),
+                );
+            }
+
+            if matches!(app.update_status, UpdateStatus::Available(_)) {
+                footer = footer.push(
+                    button(
+                        text(lang.t("Bỏ qua bản này", "Skip Version"))
+                            .size(11.5)
+                            .color(theme::TEXT_MUTED),
+                    )
+                    .padding([7, 10])
+                    .style(theme::ghost_button(false))
+                    .on_press(Message::SkipUpdateVersion(info.version.clone())),
+                );
+            }
+
+            footer = footer.push(Space::new().width(Length::Fill));
+
+            match &app.update_status {
+                UpdateStatus::Available(_) => {
+                    footer = footer
+                        .push(
+                            button(text(lang.t("Để sau", "Later")).size(12))
+                                .padding([8, 13])
+                                .style(theme::glass_chip_button(false))
+                                .on_press(Message::CloseModal),
+                        )
+                        .push(
+                            button(
+                                row![
+                                    icons::icon(icons::DOWNLOAD, 14.0, theme::TEXT_DARK),
+                                    text(lang.t("Tải bản cập nhật", "Download Update"))
+                                        .size(12.5)
+                                        .font(theme::ui_semibold())
+                                        .color(theme::TEXT_DARK),
+                                ]
+                                .spacing(7)
+                                .align_y(Alignment::Center),
+                            )
+                            .padding([8, 16])
+                            .style(theme::luminous_white_cta)
+                            .on_press(Message::StartUpdateDownload),
+                        );
+                }
+                UpdateStatus::Downloading { .. } => {
+                    footer = footer
+                        .push(
+                            button(text(lang.t("Tải ngầm", "Background")).size(12))
+                                .padding([8, 13])
+                                .style(theme::glass_chip_button(false))
+                                .on_press(Message::CloseModal),
+                        )
+                        .push(
+                            button(text(lang.t("Hủy tải", "Cancel")).size(12))
+                                .padding([8, 14])
+                                .style(theme::danger_glass_button)
+                                .on_press(Message::CancelUpdateDownload),
+                        );
+                }
+                UpdateStatus::ReadyToInstall { .. } => {
+                    footer = footer
+                        .push(
+                            button(text(lang.t("Để sau", "Later")).size(12))
+                                .padding([8, 13])
+                                .style(theme::glass_chip_button(false))
+                                .on_press(Message::CloseModal),
+                        )
+                        .push(
+                            button(
+                                row![
+                                    icons::icon(icons::REFRESH, 14.0, theme::TEXT_DARK),
+                                    text(lang.t("Cập nhật & Khởi động lại", "Update & Restart"))
+                                        .size(12.5)
+                                        .font(theme::ui_semibold())
+                                        .color(theme::TEXT_DARK),
+                                ]
+                                .spacing(7)
+                                .align_y(Alignment::Center),
+                            )
+                            .padding([8, 16])
+                            .style(theme::luminous_white_cta)
+                            .on_press(Message::InstallDownloadedUpdate),
+                        );
+                }
+                _ => {}
+            }
+
+            column![meta_row, notes_card, progress_area, footer]
+                .spacing(12)
+                .into()
+        }
+
+        UpdateStatus::Idle | UpdateStatus::Installing => column![
+            container(
+                text(lang.t(
+                    "Nhấn nút bên dưới để kiểm tra phiên bản mới nhất từ GitHub Releases.",
+                    "Click below to check GitHub Releases for the latest version."
+                ))
+                .size(12.5)
+                .color(theme::TEXT_SECONDARY)
+            )
+            .width(Length::Fill)
+            .padding(16)
+            .style(theme::inner_glass_card),
+            Space::new().height(Length::Fill),
+            row![
+                Space::new().width(Length::Fill),
+                button(
+                    text(lang.t("Kiểm tra ngay", "Check Now"))
+                        .size(12.5)
+                        .font(theme::ui_semibold())
+                        .color(theme::TEXT_DARK)
+                )
+                .padding([8, 16])
+                .style(theme::luminous_white_cta)
+                .on_press(Message::CheckForUpdatesManual),
+            ],
+        ]
+        .spacing(12)
+        .into(),
+    };
+
+    column![
+        header,
+        container(Space::new())
+            .width(Length::Fill)
+            .height(Length::Fixed(1.0))
+            .style(theme::card_hairline),
+        body,
+    ]
+    .spacing(12)
     .into()
 }
 

@@ -21,6 +21,7 @@ use minimage_core::gpu::probe::GpuEngineInfo;
 use minimage_core::metadata::reader::MetadataSummary;
 use minimage_core::metadata::scrubber::ScrubResult;
 use minimage_core::platform::file_assoc::FileAssociationReport;
+use minimage_core::updater::{UpdateCheckOutcome, UpdateDownloadProgress, UpdateReleaseInfo};
 use parking_lot::Mutex;
 
 use crate::i18n::AppPrefs;
@@ -43,6 +44,32 @@ pub enum ModalKind {
     AiModels,
     CommandPalette,
     ConfirmDelete,
+    Update,
+}
+
+#[derive(Debug, Clone, Default)]
+pub enum UpdateStatus {
+    #[default]
+    Idle,
+    Checking,
+    UpToDate(String),
+    Available(UpdateReleaseInfo),
+    Downloading {
+        info: UpdateReleaseInfo,
+        progress: UpdateDownloadProgress,
+    },
+    ReadyToInstall {
+        info: UpdateReleaseInfo,
+        installer_path: PathBuf,
+    },
+    Installing,
+    Error(String),
+}
+
+#[derive(Debug, Clone)]
+pub enum UpdateDownloadStreamEvent {
+    Progress(UpdateDownloadProgress),
+    Done(Result<PathBuf, String>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -306,6 +333,21 @@ pub enum Message {
     DismissToast,
     ToastExpired(u64),
 
+    // Auto-Updater (GitHub Releases + latest.json + Silent NSIS)
+    AutoCheckUpdateTrigger,
+    CheckForUpdatesManual,
+    UpdateCheckFinished {
+        manual: bool,
+        result: Result<UpdateCheckOutcome, String>,
+    },
+    StartUpdateDownload,
+    CancelUpdateDownload,
+    UpdateDownloadStream(UpdateDownloadStreamEvent),
+    InstallDownloadedUpdate,
+    SkipUpdateVersion(String),
+    OpenReleasePage(String),
+    ToggleAutoCheckUpdates(bool),
+
     // Optional visual QA screenshot capture (only triggered via --qa-capture)
     QaCaptureTrigger,
     QaScreenshotCaptured(window::Screenshot),
@@ -441,6 +483,10 @@ pub struct MinImageApp {
     pub privacy_last_scrub: Option<ScrubResult>,
     pub privacy_bulk_results: Vec<Result<ScrubResult, String>>,
 
+    // Auto-Updater state
+    pub update_status: UpdateStatus,
+    pub update_cancel: Option<Arc<AtomicBool>>,
+
     // Optional automated DX12 visual QA capture
     pub qa_capture_path: Option<PathBuf>,
 }
@@ -517,6 +563,10 @@ impl MinImageApp {
             Some(ModalKind::ConfirmDelete) => (
                 (win_w - 72.0).clamp(340.0, 430.0),
                 210.0,
+            ),
+            Some(ModalKind::Update) => (
+                (win_w - 72.0).clamp(440.0, 560.0),
+                (win_h - 80.0).clamp(340.0, 440.0),
             ),
             None => (
                 (win_w - 64.0).clamp(440.0, 560.0),

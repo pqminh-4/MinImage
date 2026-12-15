@@ -6,6 +6,7 @@ pub mod folder;
 pub mod gpu;
 pub mod metadata;
 pub mod platform;
+pub mod updater;
 
 pub use wgpu;
 
