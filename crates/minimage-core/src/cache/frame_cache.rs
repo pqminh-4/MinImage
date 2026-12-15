@@ -141,6 +141,14 @@ impl FrameCache {
         }
     }
 
+    /// Releases all cached decoded RGBA & RAW Bayer frames to reclaim RAM while idling in tray.
+    pub fn clear(&mut self) {
+        self.by_path.clear();
+        self.by_token.clear();
+        self.token_order.clear();
+        self.current_bytes = 0;
+    }
+
     pub fn stats(&self) -> (usize, usize, usize) {
         (self.by_path.len(), self.current_bytes, self.max_bytes)
     }

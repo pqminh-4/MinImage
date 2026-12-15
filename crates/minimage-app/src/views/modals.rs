@@ -436,8 +436,8 @@ fn view_general_tab(app: &MinImageApp) -> Element<'_, Message> {
     let mut inner_col = column![
         checkbox(app.prefs.keep_in_tray)
             .label(lang.t(
-                "Instant-Wake: Ẩn xuống khay hệ thống (System Tray) khi bấm × để mở ảnh tiếp theo < 25 ms",
-                "Instant-Wake: Hide to System Tray on × close for < 25 ms next-photo wake"
+                "Instant-Wake: Ẩn xuống khay hệ thống khi bấm × (tự về Màn hình chính & giải phóng RAM ảnh)",
+                "Instant-Wake: Hide to System Tray on × close (resets to Home & frees photo RAM)"
             ))
             .on_toggle(Message::ToggleKeepInTray)
             .text_size(12.5)
@@ -825,6 +825,11 @@ pub fn build_command_entries(lang: Lang) -> Vec<CommandEntry> {
             label: lang.t("Mở thư mục ảnh...", "Open Folder...").to_string(),
             shortcut: "Ctrl+Shift+O",
             message: Message::PickFolderDialog,
+        },
+        CommandEntry {
+            label: lang.t("Về màn hình chính (Đóng ảnh hiện tại)", "Go to Home Screen (Close Current Photo)").to_string(),
+            shortcut: "Ctrl+W",
+            message: Message::GoHome,
         },
         CommandEntry {
             label: lang.t("Copy ảnh sạch (0 EXIF) vào Clipboard", "Copy Clean Image (0 EXIF)").to_string(),

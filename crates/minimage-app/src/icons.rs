@@ -170,3 +170,8 @@ pub const ARROW_UP_CIRCLE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" vi
   <circle cx="12" cy="12" r="9"/>
   <path d="M12 16V8M8.5 11.5L12 8l3.5 3.5"/>
 </svg>"##;
+
+pub const HOME: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M3 10.5L12 3l9 7.5"/>
+  <path d="M5.5 9.5V20a1 1 0 0 0 1 1H10v-5.5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1V21h3.5a1 1 0 0 0 1-1V9.5"/>
+</svg>"##;

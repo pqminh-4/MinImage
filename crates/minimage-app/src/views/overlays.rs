@@ -25,6 +25,30 @@ pub fn view_top_chrome(app: &MinImageApp) -> Element<'_, Message> {
     .on_press(Message::DragWindow)
     .on_double_click(Message::ToggleMaximizeWindow);
 
+    let home_btn: Element<'_, Message> = if app.has_image() || app.right_panel_open {
+        button(
+            row![
+                icons::icon(icons::HOME, 13.0, theme::TEXT_PRIMARY),
+                text(lang.t("Trang chủ", "Home"))
+                    .size(11.5)
+                    .font(theme::ui_semibold())
+                    .color(theme::TEXT_PRIMARY),
+            ]
+            .spacing(5)
+            .align_y(Alignment::Center),
+        )
+        .padding([4, 10])
+        .style(theme::glass_chip_button(false))
+        .on_press(Message::GoHome)
+        .into()
+    } else {
+        Space::new().width(0).into()
+    };
+
+    let left_cluster = row![brand, home_btn]
+        .spacing(10)
+        .align_y(Alignment::Center);
+
     // Subtle draggable strip across the upper empty space (strictly above Dynamic Island at y=20)
     let drag_fill = mouse_area(
         container(Space::new())
@@ -124,7 +148,7 @@ pub fn view_top_chrome(app: &MinImageApp) -> Element<'_, Message> {
     .align_y(Alignment::Center);
 
     container(
-        row![brand, drag_fill, win_controls]
+        row![left_cluster, drag_fill, win_controls]
             .spacing(8)
             .align_y(Alignment::Start)
             .width(Length::Fill),

@@ -482,11 +482,16 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
                 .map(|id| window::set_mode(id, mode))
                 .unwrap_or_else(Task::none)
         }
+        Message::GoHome => {
+            reset_to_home(app, false);
+            Task::none()
+        }
         Message::CloseWindowRequested => {
             // Truly hide to System Tray (`Mode::Hidden`) when Instant-Wake & tray icon are active;
-            // exit cleanly if tray failed to initialize so the user is never trapped!
+            // reset to Home & release decoded image/AI RAM so reopening MinImage starts fresh on the Welcome screen.
             if app.prefs.keep_in_tray && app.tray_available {
                 if let Some(id) = app.window_id {
+                    reset_to_home(app, true);
                     app.is_fullscreen = false;
                     return window::set_mode(id, window::Mode::Hidden);
                 }
@@ -3075,6 +3080,7 @@ fn handle_keyboard(app: &mut MinImageApp, ev: keyboard::Event) -> Task<Message> 
             match ch.as_str() {
                 "k" if ctrl && !alt => update(app, Message::OpenModal(ModalKind::CommandPalette)),
                 "," if ctrl && !alt => update(app, Message::OpenModal(ModalKind::Settings)),
+                "w" if ctrl && !alt => update(app, Message::GoHome),
                 "o" if ctrl && shift && !alt => update(app, Message::PickFolderDialog),
                 "o" if ctrl && !alt => update(app, Message::PickImageDialog),
                 "c" if ctrl && shift && !alt => update(app, Message::CopyCleanToClipboard),
@@ -3093,6 +3099,84 @@ fn handle_keyboard(app: &mut MinImageApp, ev: keyboard::Event) -> Task<Message> 
             }
         }
         _ => Task::none(),
+    }
+}
+
+/// Clears the active photo, folder context, and open tool drawers to return cleanly
+/// to the Aero Prism Welcome Home screen. When `release_caches` is true (hiding to System Tray),
+/// also flushes cached 4K RGBA frames and idle ONNX sessions to keep tray RAM minimal.
+pub(crate) fn reset_to_home(app: &mut MinImageApp, release_caches: bool) {
+    // Bump all async request sequence numbers so any in-flight decode/AI/scan result is ignored as stale.
+    app.open_seq = app.open_seq.wrapping_add(1);
+    app.folder_seq = app.folder_seq.wrapping_add(1);
+    app.psd_seq = app.psd_seq.wrapping_add(1);
+    app.matte_seq = app.matte_seq.wrapping_add(1);
+    app.ai_seq = app.ai_seq.wrapping_add(1);
+    app.batch_preview_seq = app.batch_preview_seq.wrapping_add(1);
+    app.scrub_seq = app.scrub_seq.wrapping_add(1);
+    app.histogram_seq = app.histogram_seq.wrapping_add(1);
+    app.frame_seq = app.frame_seq.wrapping_add(1);
+
+    if let Some(cancel) = app.ai_cancel.take() {
+        cancel.store(true, Ordering::Relaxed);
+    }
+
+    app.current_path = None;
+    app.base_frame = None;
+    app.after_frame = None;
+    app.after_label = None;
+    app.is_decoding = false;
+    app.is_raw_stage2_pending = false;
+    app.metadata = None;
+    app.histogram = None;
+    app.histogram_cache.clear();
+    app.psd_layers.clear();
+    app.folder_dir = None;
+    app.folder_entries.clear();
+    app.folder_index = 0;
+    app.thumb_handles.clear();
+    app.thumb_inflight.clear();
+    app.thumb_failed.clear();
+
+    app.develop = DevelopParams::default();
+    app.split_active = false;
+    app.split_x = 0.5;
+    app.clipping_warn = false;
+
+    app.last_cutout_mask = None;
+    app.ai_busy = false;
+    app.ai_progress = None;
+    app.ai_last_ms = None;
+    app.matte_inflight = false;
+    app.matte_dirty = false;
+    app.batch_preview_busy = false;
+    app.batch_preview_stats = None;
+    app.privacy_last_scrub = None;
+
+    app.active_tool = DockTool::Viewer;
+    app.right_panel_open = false;
+    app.show_filmstrip = false;
+    app.show_more_popover = false;
+    app.pending_delete = None;
+    app.modal = None;
+
+    let keep_cover = app.camera.full_bleed_cover;
+    let keep_vw = app.camera.view_w;
+    let keep_vh = app.camera.view_h;
+    let keep_dpr = app.camera.dpr;
+    app.camera = SpringCamera {
+        view_w: keep_vw,
+        view_h: keep_vh,
+        dpr: keep_dpr,
+        full_bleed_cover: keep_cover,
+        ..Default::default()
+    };
+
+    if release_caches {
+        app.services.frame_cache.lock().clear();
+        if let Some(mut sessions) = app.services.ai_sessions.try_lock() {
+            sessions.unload_all();
+        }
     }
 }
 

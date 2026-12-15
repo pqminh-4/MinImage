@@ -445,3 +445,58 @@ fn test_updater_skip_version_and_manual_override() {
     assert!(matches!(app.update_status, UpdateStatus::Available(_)));
     assert_eq!(app.modal, Some(ModalKind::Update));
 }
+
+#[test]
+fn test_go_home_and_close_to_tray_reset_photo_and_release_cache() {
+    let mut app = make_test_app();
+    let f1 = make_test_frame("vacation.jpg", 256, 256);
+    let f2 = make_test_frame("cutout.png", 256, 256);
+
+    // Populate active photo, AI after-frame, right panel, filmstrip, and LRU frame cache
+    app.current_path = Some(PathBuf::from("vacation.jpg"));
+    app.base_frame = Some((1, Arc::clone(&f1)));
+    app.after_frame = Some((2, Arc::clone(&f2)));
+    app.right_panel_open = true;
+    app.active_tool = DockTool::AiCutout;
+    app.show_filmstrip = true;
+    app.split_active = true;
+    app.services.frame_cache.lock().insert_path(Arc::clone(&f1));
+    assert_eq!(app.services.frame_cache.lock().stats().0, 1);
+
+    // 1. GoHome (or Ctrl+W) clears active photo & panels cleanly while keeping frame_cache warm
+    let seq_before = app.open_seq;
+    let _ = update(&mut app, Message::GoHome);
+    assert!(!app.has_image());
+    assert!(app.current_path.is_none());
+    assert!(app.after_frame.is_none());
+    assert!(!app.right_panel_open);
+    assert!(!app.show_filmstrip);
+    assert!(!app.split_active);
+    assert_eq!(app.active_tool, DockTool::Viewer);
+    assert!(app.open_seq > seq_before);
+    assert_eq!(
+        app.services.frame_cache.lock().stats().0,
+        1,
+        "GoHome should keep LRU cache warm for instant reopen from Recent Files"
+    );
+
+    // 2. Re-load a photo + open a modal, then close to System Tray (×)
+    app.current_path = Some(PathBuf::from("vacation.jpg"));
+    app.base_frame = Some((3, Arc::clone(&f1)));
+    app.right_panel_open = true;
+    app.modal = Some(ModalKind::Settings);
+    app.prefs.keep_in_tray = true;
+    app.tray_available = true;
+    app.window_id = Some(iced::window::Id::unique());
+
+    let _ = update(&mut app, Message::CloseWindowRequested);
+    assert!(!app.has_image(), "Closing to tray must reset active photo to Home");
+    assert!(!app.right_panel_open);
+    assert_eq!(app.modal, None);
+    assert_eq!(
+        app.services.frame_cache.lock().stats().0,
+        0,
+        "Closing to tray must flush cached 4K RGBA frames to free RAM"
+    );
+    assert_eq!(app.services.frame_cache.lock().stats().1, 0);
+}

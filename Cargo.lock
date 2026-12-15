@@ -3561,7 +3561,7 @@ dependencies = [
 
 [[package]]
 name = "minimage-app"
-version = "2.2.0"
+version = "2.2.1"
 dependencies = [
  "bytemuck",
  "iced",
@@ -3580,7 +3580,7 @@ dependencies = [
 
 [[package]]
 name = "minimage-core"
-version = "2.2.0"
+version = "2.2.1"
 dependencies = [
  "arboard",
  "bytemuck",
@@ -3620,7 +3620,7 @@ dependencies = [
 
 [[package]]
 name = "minimage-installer"
-version = "2.2.0"
+version = "2.2.1"
 dependencies = [
  "iced",
  "lzma-rust2",

@@ -176,6 +176,7 @@ pub enum Message {
     MinimizeWindow,
     ToggleMaximizeWindow,
     ToggleFullscreen,
+    GoHome,
     CloseWindowRequested,
     ForceQuit,
 
