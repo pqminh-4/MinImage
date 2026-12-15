@@ -1,0 +1,68 @@
+[package]
+name = "minimage-core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+description = "MinImage Core — Sub-15ms Multi-Format Decoder, wgpu DX12 Compute, Rayon Batch Lab, Privacy Shield & Offline ONNX AI"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+thiserror = "2"
+tracing = "0.1"
+directories = "6"
+parking_lot = "0.12"
+sha2 = "0.10"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+futures-util = "0.3"
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+# Parallelism & Zero-Copy I/O
+rayon = "1.10"
+memmap2 = "0.9"
+
+# GPU DX12 Compute Core (aligned with Iced 0.14 wgpu 27)
+wgpu = "27"
+pollster = "0.4"
+bytemuck = { version = "1", features = ["derive"] }
+
+# Offline AI ONNX Runtime (DirectML GPU + CPU fallback)
+ort = { version = "2.0.0-rc.15", features = ["directml"] }
+
+# Ultra-Fast Multi-Format Image Decoders & Encoders
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "webp", "gif", "tiff", "ico", "tga", "qoi"] }
+zune-jpeg = "0.4"
+zune-png = "0.4"
+webp = "0.3"
+ravif = { version = "0.11", default-features = false, features = ["threading"] }
+rgb = "0.8"
+rawler = "0.7"
+psd = "0.3"
+jxl-oxide = "0.11"
+resvg = "0.44"
+fast_image_resize = { version = "5", features = ["image"] }
+
+# Metadata Inspection, Lossless Privacy Scrub & Clean Clipboard
+kamadak-exif = "0.5"
+img-parts = "0.3"
+arboard = "3.4"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Imaging",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_Storage_FileSystem",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

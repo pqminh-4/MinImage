@@ -1,0 +1,7 @@
+# Pure Rust Native DX12 Workspace
+/target/
+/dist-installer/
+*.pdb
+*.log
+.DS_Store
+Thumbs.db
