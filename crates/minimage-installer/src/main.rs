@@ -1,0 +1,1385 @@
+// Prevents console window on Windows release builds
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod sfx;
+mod ui;
+mod win_ops;
+
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+use iced::futures::SinkExt;
+use iced::widget::{
+    button, canvas, checkbox, column, container, mouse_area, row, text, Space, Stack,
+};
+use iced::{
+    stream, window, Alignment, Background, Border, Color, Element, Length, Padding, Size,
+    Subscription, Task, Theme,
+};
+
+use crate::ui::{backdrop::AeroBackdropCanvas, icons, theme};
+use crate::win_ops::{
+    default_install_dir, detect_existing_install, detect_system_prefers_vi, format_bytes,
+    launch_minimage, measure_dir_bytes, open_windows_default_apps, parse_current_cli,
+    perform_install, perform_uninstall, query_free_disk_bytes, schedule_self_delete,
+    user_data_dir, CliConfig, ExistingInstall, InstallConfig, InstallProgressUpdate,
+};
+
+const WIN_WIDTH: f32 = 590.0;
+const WIN_HEIGHT_COMPACT: f32 = 452.0;
+const WIN_HEIGHT_EXPANDED: f32 = 576.0;
+
+static STARTUP_CLI: OnceLock<CliConfig> = OnceLock::new();
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lang {
+    Vi,
+    En,
+}
+
+impl Lang {
+    fn toggle(self) -> Self {
+        match self {
+            Self::Vi => Self::En,
+            Self::En => Self::Vi,
+        }
+    }
+
+    fn code(self) -> &'static str {
+        match self {
+            Self::Vi => "VI",
+            Self::En => "EN",
+        }
+    }
+
+    fn t<'a>(self, vi: &'a str, en: &'a str) -> &'a str {
+        match self {
+            Self::Vi => vi,
+            Self::En => en,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Screen {
+    Express,
+    Installing,
+    Finished,
+    UninstallConfirm,
+    Uninstalling,
+    UninstallFinished,
+    Error(String),
+}
+
+#[derive(Debug, Clone)]
+enum WorkerEvent {
+    Progress(InstallProgressUpdate),
+    InstallDone(Result<u64, String>),
+    UninstallDone(Result<(), String>),
+}
+
+#[derive(Debug, Clone)]
+enum Message {
+    WindowIdResolved(Option<window::Id>),
+    WindowEvent(window::Id, window::Event),
+    DragWindow,
+    MinimizeWindow,
+    CloseApp,
+    ToggleLang,
+    ToggleCustomize,
+    BrowseInstallDir,
+    InstallDirPicked(Option<PathBuf>),
+    ToggleDesktopShortcut(bool),
+    ToggleContextMenu(bool),
+    ToggleFileAssoc(bool),
+    ToggleRemoveUserData(bool),
+    StartInstall,
+    StartUninstall,
+    Worker(WorkerEvent),
+    LaunchAppAndExit,
+    OpenDefaultAppsSettings,
+    FinishUninstallAndExit,
+    QaCaptureTrigger,
+    QaScreenshotCaptured(window::Screenshot),
+}
+
+struct InstallerApp {
+    window_id: Option<window::Id>,
+    lang: Lang,
+    screen: Screen,
+    show_customize: bool,
+    install_dir: PathBuf,
+    free_disk_bytes: Option<u64>,
+    existing: Option<ExistingInstall>,
+    create_desktop_shortcut: bool,
+    add_context_menu: bool,
+    register_file_associations: bool,
+    remove_user_data: bool,
+    user_data_bytes: u64,
+    progress: f32,
+    step_key: String,
+    step_detail: String,
+    installed_bytes: u64,
+    default_apps_opened: bool,
+    qa_capture_path: Option<PathBuf>,
+}
+
+fn boot() -> (InstallerApp, Task<Message>) {
+    let cli = STARTUP_CLI.get().cloned().unwrap_or_default();
+    let existing = detect_existing_install();
+
+    let lang = match cli.qa_lang.as_deref() {
+        Some("vi") => Lang::Vi,
+        Some("en") => Lang::En,
+        _ => {
+            if detect_system_prefers_vi() {
+                Lang::Vi
+            } else {
+                Lang::En
+            }
+        }
+    };
+
+    let install_dir = if let Some(d) = cli.custom_dir.clone() {
+        d
+    } else if cli.uninstall {
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+            .or_else(|| existing.as_ref().map(|e| e.install_dir.clone()))
+            .unwrap_or_else(default_install_dir)
+    } else if let Some(ex) = &existing {
+        ex.install_dir.clone()
+    } else {
+        default_install_dir()
+    };
+
+    let free_disk_bytes = query_free_disk_bytes(&install_dir);
+    let user_data_bytes = measure_dir_bytes(&user_data_dir());
+
+    let mut screen = if cli.uninstall {
+        Screen::UninstallConfirm
+    } else {
+        Screen::Express
+    };
+    let mut show_customize = false;
+    let mut progress = 0.0f32;
+    let mut step_key = String::new();
+    let mut step_detail = String::new();
+
+    if let Some(mode) = cli.qa_mode.as_deref() {
+        match mode {
+            "express" => screen = Screen::Express,
+            "customize" => {
+                screen = Screen::Express;
+                show_customize = true;
+            }
+            "progress" => {
+                screen = Screen::Installing;
+                progress = 0.68;
+                step_key = "extract".to_string();
+                step_detail = "minimage.exe".to_string();
+            }
+            "finish" => screen = Screen::Finished,
+            "uninstall" => screen = Screen::UninstallConfirm,
+            _ => {}
+        }
+    }
+
+    let app = InstallerApp {
+        window_id: None,
+        lang,
+        screen,
+        show_customize,
+        install_dir,
+        free_disk_bytes,
+        existing,
+        create_desktop_shortcut: true,
+        add_context_menu: true,
+        register_file_associations: true,
+        remove_user_data: false,
+        user_data_bytes,
+        progress,
+        step_key,
+        step_detail,
+        installed_bytes: 0,
+        default_apps_opened: false,
+        qa_capture_path: cli.qa_capture_path.clone(),
+    };
+
+    let mut tasks = vec![window::oldest().map(Message::WindowIdResolved)];
+    if cli.qa_capture_path.is_some() {
+        tasks.push(Task::perform(
+            async {
+                std::thread::sleep(std::time::Duration::from_millis(450));
+            },
+            |_| Message::QaCaptureTrigger,
+        ));
+    }
+
+    (app, Task::batch(tasks))
+}
+
+fn title(app: &InstallerApp) -> String {
+    match app.screen {
+        Screen::UninstallConfirm | Screen::Uninstalling | Screen::UninstallFinished => {
+            format!("Uninstall MinImage v{}", env!("CARGO_PKG_VERSION"))
+        }
+        _ => format!("MinImage v{} Setup", env!("CARGO_PKG_VERSION")),
+    }
+}
+
+fn update(app: &mut InstallerApp, msg: Message) -> Task<Message> {
+    match msg {
+        Message::WindowIdResolved(id) => {
+            if let Some(wid) = id {
+                app.window_id = Some(wid);
+                if app.show_customize {
+                    return window::resize(wid, Size::new(WIN_WIDTH, WIN_HEIGHT_EXPANDED));
+                }
+            }
+            Task::none()
+        }
+        Message::WindowEvent(id, ev) => {
+            app.window_id = Some(id);
+            if matches!(ev, window::Event::CloseRequested) {
+                if matches!(app.screen, Screen::UninstallFinished) {
+                    schedule_self_delete(&app.install_dir);
+                }
+                return iced::exit();
+            }
+            Task::none()
+        }
+        Message::DragWindow => match app.window_id {
+            Some(id) => window::drag(id),
+            None => window::oldest().and_then(window::drag),
+        },
+        Message::MinimizeWindow => match app.window_id {
+            Some(id) => window::minimize(id, true),
+            None => window::oldest().and_then(|id| window::minimize(id, true)),
+        },
+        Message::CloseApp => {
+            if matches!(app.screen, Screen::UninstallFinished) {
+                schedule_self_delete(&app.install_dir);
+            }
+            iced::exit()
+        }
+        Message::ToggleLang => {
+            app.lang = app.lang.toggle();
+            Task::none()
+        }
+        Message::ToggleCustomize => {
+            app.show_customize = !app.show_customize;
+            let h = if app.show_customize {
+                WIN_HEIGHT_EXPANDED
+            } else {
+                WIN_HEIGHT_COMPACT
+            };
+            match app.window_id {
+                Some(id) => window::resize(id, Size::new(WIN_WIDTH, h)),
+                None => window::oldest().and_then(move |id| window::resize(id, Size::new(WIN_WIDTH, h))),
+            }
+        }
+        Message::BrowseInstallDir => {
+            let current = app.install_dir.clone();
+            Task::perform(
+                async move {
+                    let mut dlg = rfd::FileDialog::new();
+                    if current.exists() {
+                        dlg = dlg.set_directory(&current);
+                    }
+                    dlg.pick_folder()
+                },
+                Message::InstallDirPicked,
+            )
+        }
+        Message::InstallDirPicked(opt) => {
+            if let Some(dir) = opt {
+                // Append "MinImage" cleanly if the chosen folder isn't already named MinImage and isn't empty
+                let needs_sub = dir
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .map(|n| !n.eq_ignore_ascii_case("MinImage"))
+                    .unwrap_or(true);
+                let final_dir = if needs_sub && dir.read_dir().map(|mut d| d.next().is_some()).unwrap_or(false) {
+                    dir.join("MinImage")
+                } else {
+                    dir
+                };
+                app.free_disk_bytes = query_free_disk_bytes(&final_dir);
+                app.install_dir = final_dir;
+            }
+            Task::none()
+        }
+        Message::ToggleDesktopShortcut(v) => {
+            app.create_desktop_shortcut = v;
+            Task::none()
+        }
+        Message::ToggleContextMenu(v) => {
+            app.add_context_menu = v;
+            Task::none()
+        }
+        Message::ToggleFileAssoc(v) => {
+            app.register_file_associations = v;
+            Task::none()
+        }
+        Message::ToggleRemoveUserData(v) => {
+            app.remove_user_data = v;
+            Task::none()
+        }
+        Message::StartInstall => {
+            app.screen = Screen::Installing;
+            app.show_customize = false;
+            app.progress = 0.03;
+            app.step_key = "close".to_string();
+            app.step_detail.clear();
+
+            let resize_task = app
+                .window_id
+                .map(|id| window::resize(id, Size::new(WIN_WIDTH, WIN_HEIGHT_COMPACT)))
+                .unwrap_or_else(Task::none);
+
+            let cfg = InstallConfig {
+                install_dir: app.install_dir.clone(),
+                create_desktop_shortcut: app.create_desktop_shortcut,
+                add_context_menu: app.add_context_menu,
+                register_file_associations: app.register_file_associations,
+                silent_preserve_desktop_choice: false,
+            };
+
+            let s = stream::channel(32, async move |mut output| {
+                let (tx, rx) = std::sync::mpsc::channel::<WorkerEvent>();
+                std::thread::spawn(move || {
+                    let exe = match std::env::current_exe() {
+                        Ok(p) => p,
+                        Err(e) => {
+                            let _ = tx.send(WorkerEvent::InstallDone(Err(e.to_string())));
+                            return;
+                        }
+                    };
+                    let tx_p = tx.clone();
+                    let res = perform_install(&exe, &cfg, move |u| {
+                        let _ = tx_p.send(WorkerEvent::Progress(u));
+                    });
+                    let _ = tx.send(WorkerEvent::InstallDone(res));
+                });
+
+                while let Ok(ev) = rx.recv() {
+                    if output.send(ev).await.is_err() {
+                        break;
+                    }
+                }
+            });
+
+            Task::batch([resize_task, Task::run(s, Message::Worker)])
+        }
+        Message::StartUninstall => {
+            app.screen = Screen::Uninstalling;
+            app.progress = 0.05;
+            app.step_key = "close".to_string();
+            app.step_detail.clear();
+
+            let dir = app.install_dir.clone();
+            let remove_ud = app.remove_user_data;
+
+            let s = stream::channel(32, async move |mut output| {
+                let (tx, rx) = std::sync::mpsc::channel::<WorkerEvent>();
+                std::thread::spawn(move || {
+                    let tx_p = tx.clone();
+                    let res = perform_uninstall(&dir, remove_ud, move |u| {
+                        let _ = tx_p.send(WorkerEvent::Progress(u));
+                    });
+                    let _ = tx.send(WorkerEvent::UninstallDone(res));
+                });
+
+                while let Ok(ev) = rx.recv() {
+                    if output.send(ev).await.is_err() {
+                        break;
+                    }
+                }
+            });
+
+            Task::run(s, Message::Worker)
+        }
+        Message::Worker(ev) => match ev {
+            WorkerEvent::Progress(u) => {
+                app.progress = u.progress.clamp(0.0, 1.0);
+                app.step_key = u.step_key;
+                app.step_detail = u.detail;
+                Task::none()
+            }
+            WorkerEvent::InstallDone(res) => match res {
+                Ok(total) => {
+                    app.installed_bytes = total;
+                    app.progress = 1.0;
+                    app.screen = Screen::Finished;
+                    Task::none()
+                }
+                Err(e) => {
+                    app.screen = Screen::Error(e);
+                    Task::none()
+                }
+            },
+            WorkerEvent::UninstallDone(res) => match res {
+                Ok(()) => {
+                    app.progress = 1.0;
+                    app.screen = Screen::UninstallFinished;
+                    Task::none()
+                }
+                Err(e) => {
+                    app.screen = Screen::Error(e);
+                    Task::none()
+                }
+            },
+        },
+        Message::LaunchAppAndExit => {
+            let _ = launch_minimage(&app.install_dir, false);
+            iced::exit()
+        }
+        Message::OpenDefaultAppsSettings => {
+            if open_windows_default_apps().is_ok() {
+                app.default_apps_opened = true;
+            }
+            Task::none()
+        }
+        Message::FinishUninstallAndExit => {
+            schedule_self_delete(&app.install_dir);
+            iced::exit()
+        }
+        Message::QaCaptureTrigger => match app.window_id {
+            Some(id) => window::screenshot(id).map(Message::QaScreenshotCaptured),
+            None => window::oldest()
+                .and_then(window::screenshot)
+                .map(Message::QaScreenshotCaptured),
+        },
+        Message::QaScreenshotCaptured(shot) => {
+            if let Some(out_path) = app.qa_capture_path.clone() {
+                let _ = save_rgba_png(&out_path, shot.size.width, shot.size.height, &shot.rgba);
+            }
+            iced::exit()
+        }
+    }
+}
+
+fn subscription(_app: &InstallerApp) -> Subscription<Message> {
+    window::events().map(|(id, ev)| Message::WindowEvent(id, ev))
+}
+
+fn view(app: &InstallerApp) -> Element<'_, Message> {
+    let uninstall_mode = matches!(
+        app.screen,
+        Screen::UninstallConfirm | Screen::Uninstalling | Screen::UninstallFinished
+    );
+
+    let bg = canvas(AeroBackdropCanvas {
+        uninstall_tint: uninstall_mode,
+    })
+    .width(Length::Fill)
+    .height(Length::Fill);
+
+    let top_bar = view_top_bar(app, uninstall_mode);
+
+    let card_inner: Element<'_, Message> = match &app.screen {
+        Screen::Express => view_express(app),
+        Screen::Installing => view_progress(app, false),
+        Screen::Finished => view_finished(app),
+        Screen::UninstallConfirm => view_uninstall_confirm(app),
+        Screen::Uninstalling => view_progress(app, true),
+        Screen::UninstallFinished => view_uninstall_finished(app),
+        Screen::Error(err) => view_error(app, err),
+    };
+
+    let card = container(card_inner)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(24)
+        .style(theme::vision_card);
+
+    let foreground = column![
+        top_bar,
+        container(card)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .padding(Padding {
+                top: 4.0,
+                right: 22.0,
+                bottom: 22.0,
+                left: 22.0,
+            }),
+    ]
+    .width(Length::Fill)
+    .height(Length::Fill);
+
+    Stack::new()
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .push(bg)
+        .push(foreground)
+        .into()
+}
+
+fn view_top_bar(app: &InstallerApp, uninstall_mode: bool) -> Element<'_, Message> {
+    let lang = app.lang;
+    let subtitle = if uninstall_mode {
+        lang.t("Gỡ cài đặt", "Uninstaller")
+    } else {
+        lang.t("Trình cài đặt", "Setup")
+    };
+
+    let drag_brand = mouse_area(
+        row![
+            icons::brand_icon(19.0),
+            text(format!("MinImage · {subtitle}"))
+                .size(12.5)
+                .font(theme::ui_semibold())
+                .color(theme::TEXT_PRIMARY),
+            Space::new().width(Length::Fill),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .width(Length::Fill),
+    )
+    .on_press(Message::DragWindow);
+
+    let controls = row![
+        button(
+            text(lang.code())
+                .size(10.5)
+                .font(theme::mono_medium())
+                .color(theme::TEXT_PRIMARY)
+        )
+        .padding([3, 9])
+        .style(theme::glass_chip_button(false))
+        .on_press(Message::ToggleLang),
+        Space::new().width(4),
+        button(icons::icon(icons::WIN_MIN, 12.5, theme::TEXT_PRIMARY))
+            .padding([5, 8])
+            .style(theme::ghost_button)
+            .on_press(Message::MinimizeWindow),
+        button(icons::icon(icons::WIN_CLOSE, 12.5, theme::TEXT_PRIMARY))
+            .padding([5, 8])
+            .style(theme::window_close_button)
+            .on_press(Message::CloseApp),
+    ]
+    .spacing(2)
+    .align_y(Alignment::Center);
+
+    container(
+        row![drag_brand, controls]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .width(Length::Fill),
+    )
+    .width(Length::Fill)
+    .padding(Padding {
+        top: 10.0,
+        right: 12.0,
+        bottom: 6.0,
+        left: 16.0,
+    })
+    .into()
+}
+
+fn view_express(app: &InstallerApp) -> Element<'_, Message> {
+    let lang = app.lang;
+    let ver = env!("CARGO_PKG_VERSION");
+
+    let header = column![
+        icons::brand_icon(54.0),
+        Space::new().height(4),
+        row![
+            text("MinImage")
+                .size(24)
+                .font(theme::ui_semibold())
+                .color(Color::WHITE),
+            container(
+                text(format!("v{ver}"))
+                    .size(11)
+                    .font(theme::mono_medium())
+                    .color(theme::SKY_ACCENT)
+            )
+            .padding([3, 9])
+            .style(theme::badge_pill(
+                Color::from_rgba(0.32, 0.62, 1.0, 0.20),
+                Color::from_rgba(0.48, 0.78, 1.0, 0.44),
+                theme::SKY_ACCENT
+            )),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center),
+        text(lang.t(
+            "Xem RAW / HEIC / PSD < 15 ms · Nén WebP/AVIF · AI Offline DX12",
+            "Sub-15ms RAW / HEIC / PSD Viewer · WebP/AVIF Batch · Offline DX12 AI"
+        ))
+        .size(12.5)
+        .color(theme::TEXT_SECONDARY),
+    ]
+    .spacing(5)
+    .align_x(Alignment::Center)
+    .width(Length::Fill);
+
+    let feature_pills = row![
+        pill_tag(lang.t("42 định dạng · 21 RAW", "42 Formats · 21 RAW")),
+        pill_tag("0 WebView2"),
+        pill_tag(lang.t("Không cần Admin / UAC", "Zero-UAC Install")),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+
+    let mut body = column![
+        header,
+        container(feature_pills)
+            .width(Length::Fill)
+            .align_x(Alignment::Center),
+    ]
+    .spacing(14);
+
+    if let Some(ex) = &app.existing {
+        let banner_txt = match &ex.version {
+            Some(old) if old != ver => format!(
+                "{} v{old} → v{ver}",
+                lang.t("Đã phát hiện bản cài cũ — sẵn sàng nâng cấp", "Existing installation detected — ready to upgrade")
+            ),
+            Some(old) => format!(
+                "{} v{old}",
+                lang.t("MinImage đã được cài trên máy — chọn để cài lại / sửa lỗi", "MinImage is already installed — ready to reinstall / repair")
+            ),
+            None => lang
+                .t("Đã phát hiện bản cài đặt trước đó", "Previous installation detected")
+                .to_string(),
+        };
+        body = body.push(
+            container(
+                row![
+                    icons::icon(icons::SPARKLES, 14.0, theme::EMERALD_BRIGHT),
+                    text(banner_txt).size(11.5).color(theme::EMERALD_BRIGHT),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
+            .width(Length::Fill)
+            .padding([8, 12])
+            .style(theme::badge_pill(
+                Color::from_rgba(0.18, 0.66, 0.48, 0.16),
+                Color::from_rgba(0.42, 0.92, 0.72, 0.36),
+                theme::EMERALD_BRIGHT,
+            )),
+        );
+    }
+
+    if app.show_customize {
+        let free_str = app
+            .free_disk_bytes
+            .map(|b| {
+                format!(
+                    "{}: {} ({} ~75 MB)",
+                    lang.t("Ổ đĩa còn trống", "Free disk space"),
+                    format_bytes(b),
+                    lang.t("cần", "needs")
+                )
+            })
+            .unwrap_or_else(|| lang.t("Cần ~75 MB dung lượng trống", "Requires ~75 MB free space").to_string());
+
+        let path_display = app.install_dir.to_string_lossy().to_string();
+
+        let custom_box = container(
+            column![
+                row![
+                    text(lang.t("THƯ MỤC CÀI ĐẶT", "INSTALL LOCATION"))
+                        .size(10)
+                        .font(theme::mono_medium())
+                        .color(theme::TEXT_MUTED),
+                    Space::new().width(Length::Fill),
+                    text(free_str)
+                        .size(10.5)
+                        .font(theme::mono_medium())
+                        .color(theme::TEXT_MUTED),
+                ],
+                row![
+                    container(
+                        text(path_display)
+                            .size(11.5)
+                            .font(theme::mono_medium())
+                            .color(theme::TEXT_PRIMARY)
+                    )
+                    .width(Length::Fill)
+                    .padding([7, 10])
+                    .style(theme::inner_glass_card),
+                    button(
+                        row![
+                            icons::icon(icons::FOLDER, 13.5, theme::TEXT_PRIMARY),
+                            text(lang.t("Chọn...", "Browse")).size(11.5),
+                        ]
+                        .spacing(5)
+                        .align_y(Alignment::Center)
+                    )
+                    .padding([7, 12])
+                    .style(theme::glass_chip_button(false))
+                    .on_press(Message::BrowseInstallDir),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+                checkbox(app.create_desktop_shortcut)
+                    .label(lang.t("Tạo biểu tượng MinImage ngoài Desktop", "Create Desktop shortcut"))
+                    .on_toggle(Message::ToggleDesktopShortcut)
+                    .text_size(12)
+                    .size(15)
+                    .style(theme::aero_checkbox),
+                checkbox(app.add_context_menu)
+                    .label(lang.t(
+                        "Thêm \"Open with MinImage\" vào Menu chuột phải Explorer",
+                        "Add \"Open with MinImage\" to Explorer context menu"
+                    ))
+                    .on_toggle(Message::ToggleContextMenu)
+                    .text_size(12)
+                    .size(15)
+                    .style(theme::aero_checkbox),
+                checkbox(app.register_file_associations)
+                    .label(lang.t(
+                        "Đăng ký 42 định dạng ảnh & 21 Camera RAW vào Windows 11 Default Apps",
+                        "Register all 42 image & 21 Camera RAW formats in Windows 11 Default Apps"
+                    ))
+                    .on_toggle(Message::ToggleFileAssoc)
+                    .text_size(12)
+                    .size(15)
+                    .style(theme::aero_checkbox),
+            ]
+            .spacing(9),
+        )
+        .width(Length::Fill)
+        .padding(14)
+        .style(theme::inner_glass_card);
+
+        body = body.push(custom_box);
+    } else {
+        let dir_hint = app.install_dir.to_string_lossy().to_string();
+        body = body.push(
+            container(
+                row![
+                    icons::icon(icons::FOLDER, 14.0, theme::TEXT_MUTED),
+                    text(dir_hint)
+                        .size(11.5)
+                        .font(theme::mono_medium())
+                        .color(theme::TEXT_SECONDARY),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
+            .width(Length::Fill)
+            .padding([10, 12])
+            .style(theme::inner_glass_card),
+        );
+    }
+
+    let cta_label = match &app.existing {
+        Some(ex) if ex.version.as_deref() != Some(ver) => {
+            format!("{} v{ver}", lang.t("Nâng cấp lên", "Upgrade to"))
+        }
+        Some(_) => lang.t("Cài đặt lại MinImage", "Reinstall MinImage").to_string(),
+        None => lang.t("Cài đặt ngay", "Install Now").to_string(),
+    };
+
+    let footer = row![
+        button(
+            row![
+                icons::icon(icons::SLIDERS, 13.5, theme::TEXT_SECONDARY),
+                text(if app.show_customize {
+                    lang.t("Thu gọn", "Less")
+                } else {
+                    lang.t("Tùy chỉnh", "Customize")
+                })
+                .size(12)
+                .color(theme::TEXT_PRIMARY),
+            ]
+            .spacing(7)
+            .align_y(Alignment::Center)
+        )
+        .padding([10, 16])
+        .style(theme::glass_chip_button(app.show_customize))
+        .on_press(Message::ToggleCustomize),
+        Space::new().width(10),
+        button(
+            container(
+                row![
+                    icons::icon(icons::DOWNLOAD, 15.0, theme::TEXT_DARK),
+                    text(cta_label)
+                        .size(13.5)
+                        .font(theme::ui_semibold())
+                        .color(theme::TEXT_DARK),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
+            .width(Length::Fill)
+            .align_x(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .padding([11, 20])
+        .style(theme::luminous_white_cta)
+        .on_press(Message::StartInstall),
+    ]
+    .align_y(Alignment::Center);
+
+    body.push(Space::new().height(Length::Fill))
+        .push(footer)
+        .into()
+}
+
+fn view_progress(app: &InstallerApp, is_uninstall: bool) -> Element<'_, Message> {
+    let lang = app.lang;
+    let pct = (app.progress.clamp(0.0, 1.0) * 100.0).round() as u32;
+    let fill_part = ((app.progress.clamp(0.02, 1.0) * 1000.0).round() as u16).max(20);
+    let rem_part = 1000u16.saturating_sub(fill_part).max(1);
+
+    let heading = if is_uninstall {
+        lang.t("Đang gỡ cài đặt MinImage...", "Uninstalling MinImage...")
+    } else {
+        lang.t("Đang cài đặt MinImage...", "Installing MinImage...")
+    };
+
+    let step_desc = match app.step_key.as_str() {
+        "close" => lang.t("Đang đóng phiên bản MinImage đang chạy...", "Closing running MinImage instance...").to_string(),
+        "verify" => lang.t("Đang xác thực toàn vẹn gói cài đặt (SHA-256)...", "Verifying payload integrity (SHA-256)...").to_string(),
+        "extract" if !app.step_detail.is_empty() => format!(
+            "{} {}...",
+            lang.t("Đang giải nén", "Extracting"),
+            app.step_detail
+        ),
+        "extract" => lang.t("Đang giải nén lõi DX12 & DirectML...", "Extracting DX12 core & DirectML...").to_string(),
+        "uninstaller" => lang.t("Đang tạo trình gỡ cài đặt gọn nhẹ (Uninstall.exe)...", "Creating compact Uninstall.exe...").to_string(),
+        "files" => lang.t("Đang xóa các tệp chương trình...", "Removing application binaries...").to_string(),
+        "shortcuts" => lang.t("Đang cập nhật lối tắt Start Menu & Desktop...", "Updating Start Menu & Desktop shortcuts...").to_string(),
+        "registry" => lang.t("Đang cấu hình 42 định dạng & 21 RAW Windows 11...", "Configuring 42 image & 21 RAW Windows 11 entries...").to_string(),
+        "userdata" => lang.t("Đang xóa AI Models & Cache SQLite...", "Removing AI Models & SQLite cache...").to_string(),
+        _ => lang.t("Đang hoàn tất...", "Finalizing...").to_string(),
+    };
+
+    let fill_color = if is_uninstall {
+        theme::ROSE_DANGER
+    } else {
+        theme::EMERALD_BRIGHT
+    };
+
+    let bar = container(
+        row![
+            container(Space::new())
+                .width(Length::FillPortion(fill_part))
+                .height(Length::Fixed(8.0))
+                .style(move |_t| container::Style {
+                    background: Some(Background::Color(fill_color)),
+                    border: Border {
+                        radius: 999.0.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }),
+            Space::new().width(Length::FillPortion(rem_part)),
+        ]
+        .width(Length::Fill),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(8.0))
+    .style(|_t| container::Style {
+        background: Some(Background::Color(Color::from_rgba(1.0, 1.0, 1.0, 0.14))),
+        border: Border {
+            radius: 999.0.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+
+    container(
+        column![
+            icons::brand_icon(56.0),
+            Space::new().height(8),
+            text(heading)
+                .size(20)
+                .font(theme::ui_semibold())
+                .color(Color::WHITE),
+            text(step_desc).size(12.5).color(theme::TEXT_SECONDARY),
+            Space::new().height(10),
+            bar,
+            text(format!("{pct}%"))
+                .size(13)
+                .font(theme::mono_medium())
+                .color(fill_color),
+        ]
+        .spacing(8)
+        .align_x(Alignment::Center)
+        .width(Length::Fill),
+    )
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .align_x(Alignment::Center)
+    .align_y(Alignment::Center)
+    .padding([0, 24])
+    .into()
+}
+
+fn view_finished(app: &InstallerApp) -> Element<'_, Message> {
+    let lang = app.lang;
+    let ver = env!("CARGO_PKG_VERSION");
+
+    let check_badge = container(icons::icon(icons::CHECK, 28.0, theme::EMERALD_BRIGHT))
+        .width(Length::Fixed(58.0))
+        .height(Length::Fixed(58.0))
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center)
+        .style(theme::check_halo_circle(
+            Color::from_rgba(0.18, 0.68, 0.48, 0.24),
+            Color::from_rgba(0.42, 0.92, 0.72, 0.65),
+        ));
+
+    let summary_card = container(
+        column![
+            row![
+                text(lang.t("Thư mục cài đặt", "Installed to"))
+                    .size(11.5)
+                    .color(theme::TEXT_MUTED),
+                Space::new().width(Length::Fill),
+                text(app.install_dir.to_string_lossy().to_string())
+                    .size(11)
+                    .font(theme::mono_medium())
+                    .color(theme::TEXT_PRIMARY),
+            ],
+            row![
+                text(lang.t("Định dạng Windows 11", "Windows 11 Formats"))
+                    .size(11.5)
+                    .color(theme::TEXT_MUTED),
+                Space::new().width(Length::Fill),
+                text(if app.register_file_associations {
+                    lang.t("42 định dạng ảnh · 21 RAW ✓", "42 image formats · 21 RAW ✓")
+                } else {
+                    lang.t("Đã bỏ qua theo tùy chọn", "Skipped by preference")
+                })
+                .size(11)
+                .font(theme::mono_medium())
+                .color(theme::EMERALD_BRIGHT),
+            ],
+        ]
+        .spacing(8),
+    )
+    .width(Length::Fill)
+    .padding(14)
+    .style(theme::inner_glass_card);
+
+    let default_apps_btn = button(
+        container(
+            row![
+                icons::icon(icons::SHIELD, 14.5, Color::from_rgb(0.86, 1.0, 0.94)),
+                text(if app.default_apps_opened {
+                    lang.t("Đã mở trang Default Apps ✓", "Default Apps Opened ✓")
+                } else {
+                    lang.t("Đặt làm app mặc định Windows 11", "Set as Windows 11 Default App")
+                })
+                .size(12.5)
+                .font(theme::ui_semibold())
+                .color(Color::from_rgb(0.92, 1.0, 0.96)),
+            ]
+            .spacing(7)
+            .align_y(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .align_x(Alignment::Center),
+    )
+    .width(Length::Fill)
+    .padding([10, 14])
+    .style(theme::emerald_glass_pill)
+    .on_press(Message::OpenDefaultAppsSettings);
+
+    let launch_btn = button(
+        container(
+            row![
+                icons::icon(icons::EXTERNAL_LINK, 14.5, theme::TEXT_DARK),
+                text(lang.t("Mở MinImage ngay", "Launch MinImage Now"))
+                    .size(13.5)
+                    .font(theme::ui_semibold())
+                    .color(theme::TEXT_DARK),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .align_x(Alignment::Center),
+    )
+    .width(Length::Fill)
+    .padding([11, 18])
+    .style(theme::luminous_white_cta)
+    .on_press(Message::LaunchAppAndExit);
+
+    column![
+        container(check_badge)
+            .width(Length::Fill)
+            .align_x(Alignment::Center),
+        container(
+            column![
+                text(format!(
+                    "{} v{ver}!",
+                    lang.t("Đã cài đặt MinImage", "MinImage Installed")
+                ))
+                .size(21)
+                .font(theme::ui_semibold())
+                .color(Color::WHITE),
+                text(lang.t(
+                    "Sẵn sàng mở ảnh RAW, HEIC, AVIF, WebP, PSD tức thì trên DX12.",
+                    "Ready to open RAW, HEIC, AVIF, WebP & PSD photos instantaneously on DX12."
+                ))
+                .size(12)
+                .color(theme::TEXT_SECONDARY),
+            ]
+            .spacing(4)
+            .align_x(Alignment::Center)
+        )
+        .width(Length::Fill)
+        .align_x(Alignment::Center),
+        summary_card,
+        Space::new().height(Length::Fill),
+        default_apps_btn,
+        launch_btn,
+    ]
+    .spacing(11)
+    .into()
+}
+
+fn view_uninstall_confirm(app: &InstallerApp) -> Element<'_, Message> {
+    let lang = app.lang;
+
+    let trash_badge = container(icons::icon(icons::TRASH, 24.0, theme::ROSE_DANGER))
+        .width(Length::Fixed(52.0))
+        .height(Length::Fixed(52.0))
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center)
+        .style(theme::check_halo_circle(
+            Color::from_rgba(0.88, 0.24, 0.32, 0.22),
+            Color::from_rgba(0.98, 0.44, 0.52, 0.55),
+        ));
+
+    let ud_label = if app.user_data_bytes > 0 {
+        format!(
+            "{} ({})",
+            lang.t(
+                "Xóa luôn AI Models, Cache SQLite & cài đặt cá nhân",
+                "Also delete AI Models, SQLite cache & personal preferences"
+            ),
+            format_bytes(app.user_data_bytes)
+        )
+    } else {
+        lang.t(
+            "Xóa luôn thư mục dữ liệu người dùng (%LOCALAPPDATA%\\MinImage)",
+            "Also delete user data folder (%LOCALAPPDATA%\\MinImage)",
+        )
+        .to_string()
+    };
+
+    let info_card = container(
+        column![
+            row![
+                text(lang.t("Vị trí cài đặt", "Installed path"))
+                    .size(11.5)
+                    .color(theme::TEXT_MUTED),
+                Space::new().width(Length::Fill),
+                text(app.install_dir.to_string_lossy().to_string())
+                    .size(11)
+                    .font(theme::mono_medium())
+                    .color(theme::TEXT_PRIMARY),
+            ],
+            container(Space::new())
+                .width(Length::Fill)
+                .height(Length::Fixed(1.0))
+                .style(theme::card_hairline),
+            checkbox(app.remove_user_data)
+                .label(ud_label)
+                .on_toggle(Message::ToggleRemoveUserData)
+                .text_size(12)
+                .size(15)
+                .style(theme::aero_checkbox),
+            text(lang.t(
+                "Mặc định giữ lại AI Models để bạn không phải tải lại khi cài lại MinImage.",
+                "AI Models are kept by default so you won't need to re-download them later."
+            ))
+            .size(11)
+            .color(theme::TEXT_MUTED),
+        ]
+        .spacing(9),
+    )
+    .width(Length::Fill)
+    .padding(14)
+    .style(theme::inner_glass_card);
+
+    let footer = row![
+        button(text(lang.t("Hủy", "Cancel")).size(12.5))
+            .padding([10, 20])
+            .style(theme::glass_chip_button(false))
+            .on_press(Message::CloseApp),
+        Space::new().width(Length::Fill),
+        button(
+            row![
+                icons::icon(icons::TRASH, 14.5, Color::WHITE),
+                text(lang.t("Gỡ cài đặt MinImage", "Uninstall MinImage"))
+                    .size(13)
+                    .font(theme::ui_semibold())
+                    .color(Color::WHITE),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+        )
+        .padding([10, 22])
+        .style(theme::danger_glass_cta)
+        .on_press(Message::StartUninstall),
+    ]
+    .align_y(Alignment::Center);
+
+    column![
+        container(trash_badge)
+            .width(Length::Fill)
+            .align_x(Alignment::Center),
+        container(
+            column![
+                text(lang.t("Gỡ cài đặt MinImage", "Uninstall MinImage"))
+                    .size(21)
+                    .font(theme::ui_semibold())
+                    .color(Color::WHITE),
+                text(lang.t(
+                    "Toàn bộ tệp chương trình, lối tắt và 42 đăng ký định dạng Windows 11 sẽ được dọn sạch.",
+                    "Program binaries, shortcuts, and all 42 Windows 11 associations will be cleanly removed."
+                ))
+                .size(12)
+                .color(theme::TEXT_SECONDARY),
+            ]
+            .spacing(5)
+            .align_x(Alignment::Center)
+        )
+        .width(Length::Fill)
+        .align_x(Alignment::Center),
+        info_card,
+        Space::new().height(Length::Fill),
+        footer,
+    ]
+    .spacing(12)
+    .into()
+}
+
+fn view_uninstall_finished(app: &InstallerApp) -> Element<'_, Message> {
+    let lang = app.lang;
+
+    let check_badge = container(icons::icon(icons::CHECK, 26.0, theme::EMERALD_BRIGHT))
+        .width(Length::Fixed(56.0))
+        .height(Length::Fixed(56.0))
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center)
+        .style(theme::check_halo_circle(
+            Color::from_rgba(0.18, 0.68, 0.48, 0.24),
+            Color::from_rgba(0.42, 0.92, 0.72, 0.65),
+        ));
+
+    column![
+        Space::new().height(20),
+        container(check_badge)
+            .width(Length::Fill)
+            .align_x(Alignment::Center),
+        container(
+            column![
+                text(lang.t("Đã gỡ cài đặt MinImage hoàn tất!", "MinImage Successfully Uninstalled"))
+                    .size(20)
+                    .font(theme::ui_semibold())
+                    .color(Color::WHITE),
+                text(if app.remove_user_data {
+                    lang.t(
+                        "Tất cả tệp chương trình, Registry và dữ liệu cá nhân đã được xóa sạch.",
+                        "All program files, registry keys, and user data have been removed."
+                    )
+                } else {
+                    lang.t(
+                        "Đã xóa chương trình & Registry sạch sẽ. AI Models và cài đặt cá nhân vẫn được giữ an toàn.",
+                        "Program files & registry removed cleanly. AI Models and preferences were preserved."
+                    )
+                })
+                .size(12.5)
+                .color(theme::TEXT_SECONDARY),
+            ]
+            .spacing(6)
+            .align_x(Alignment::Center)
+        )
+        .width(Length::Fill)
+        .align_x(Alignment::Center),
+        Space::new().height(Length::Fill),
+        button(
+            container(
+                text(lang.t("Đóng", "Close"))
+                    .size(13)
+                    .font(theme::ui_semibold())
+                    .color(theme::TEXT_DARK)
+            )
+            .width(Length::Fill)
+            .align_x(Alignment::Center)
+        )
+        .width(Length::Fill)
+        .padding([11, 18])
+        .style(theme::luminous_white_cta)
+        .on_press(Message::FinishUninstallAndExit),
+    ]
+    .spacing(14)
+    .into()
+}
+
+fn view_error<'a>(app: &'a InstallerApp, err: &'a str) -> Element<'a, Message> {
+    let lang = app.lang;
+    column![
+        text(lang.t("Đã xảy ra lỗi khi cài đặt", "Installation Error"))
+            .size(18)
+            .font(theme::ui_semibold())
+            .color(theme::ROSE_DANGER),
+        container(text(err).size(12).color(theme::TEXT_PRIMARY))
+            .width(Length::Fill)
+            .padding(14)
+            .style(theme::inner_glass_card),
+        Space::new().height(Length::Fill),
+        row![
+            Space::new().width(Length::Fill),
+            button(
+                text(lang.t("Đóng", "Close"))
+                    .size(12.5)
+                    .font(theme::ui_semibold())
+                    .color(theme::TEXT_DARK)
+            )
+            .padding([9, 20])
+            .style(theme::luminous_white_cta)
+            .on_press(Message::CloseApp),
+        ],
+    ]
+    .spacing(12)
+    .into()
+}
+
+fn pill_tag<'a>(label: &'a str) -> Element<'a, Message> {
+    container(
+        text(label)
+            .size(11)
+            .font(theme::mono_medium())
+            .color(theme::TEXT_SECONDARY),
+    )
+    .padding([4, 10])
+    .style(theme::badge_pill(
+        Color::from_rgba(1.0, 1.0, 1.0, 0.08),
+        Color::from_rgba(1.0, 1.0, 1.0, 0.16),
+        theme::TEXT_SECONDARY,
+    ))
+    .into()
+}
+
+fn save_rgba_png(path: &PathBuf, width: u32, height: u32, rgba: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
+    let w = std::io::BufWriter::new(file);
+    let mut enc = png::Encoder::new(w, width, height);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut writer = enc.write_header().map_err(|e| e.to_string())?;
+    writer.write_image_data(rgba).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn run_silent_cli(cli: &CliConfig) -> i32 {
+    if cli.uninstall {
+        let dir = cli
+            .custom_dir
+            .clone()
+            .or_else(|| {
+                std::env::current_exe()
+                    .ok()
+                    .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+            })
+            .or_else(|| detect_existing_install().map(|e| e.install_dir))
+            .unwrap_or_else(default_install_dir);
+
+        if let Err(e) = perform_uninstall(&dir, false, |_| {}) {
+            eprintln!("Silent uninstall error: {e}");
+            return 1;
+        }
+        schedule_self_delete(&dir);
+        return 0;
+    }
+
+    let install_dir = cli
+        .custom_dir
+        .clone()
+        .or_else(|| detect_existing_install().map(|e| e.install_dir))
+        .unwrap_or_else(default_install_dir);
+
+    let exe = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("current_exe failed: {e}");
+            return 1;
+        }
+    };
+
+    let cfg = InstallConfig {
+        install_dir: install_dir.clone(),
+        create_desktop_shortcut: true,
+        add_context_menu: true,
+        register_file_associations: true,
+        silent_preserve_desktop_choice: true,
+    };
+
+    if let Err(e) = perform_install(&exe, &cfg, |_| {}) {
+        eprintln!("Silent install error: {e}");
+        return 1;
+    }
+
+    if cli.relaunch {
+        let _ = launch_minimage(&install_dir, true);
+    }
+    0
+}
+
+fn main() -> iced::Result {
+    let cli = parse_current_cli();
+
+    // Fast headless path for Auto-Updater (`/S /RELAUNCH /D=...`) and Quiet Uninstall (`--uninstall /S`)
+    if cli.silent {
+        let code = run_silent_cli(&cli);
+        std::process::exit(code);
+    }
+
+    let initial_height = if cli.qa_mode.as_deref() == Some("customize") {
+        WIN_HEIGHT_EXPANDED
+    } else {
+        WIN_HEIGHT_COMPACT
+    };
+
+    let _ = STARTUP_CLI.set(cli);
+
+    #[cfg(target_os = "windows")]
+    let platform_specific = window::settings::PlatformSpecific {
+        drag_and_drop: false,
+        skip_taskbar: false,
+        undecorated_shadow: true,
+        corner_preference: window::settings::platform::CornerPreference::Round,
+    };
+
+    #[cfg(not(target_os = "windows"))]
+    let platform_specific = window::settings::PlatformSpecific::default();
+
+    let win_settings = window::Settings {
+        size: Size::new(WIN_WIDTH, initial_height),
+        min_size: Some(Size::new(WIN_WIDTH, WIN_HEIGHT_COMPACT)),
+        position: window::Position::Centered,
+        decorations: false,
+        transparent: false,
+        resizable: false,
+        platform_specific,
+        ..Default::default()
+    };
+
+    iced::application(boot, update, view)
+        .title(title)
+        .subscription(subscription)
+        .theme(Theme::Dark)
+        .default_font(theme::FONT_UI)
+        .antialiasing(true)
+        .window(win_settings)
+        .run()
+}

@@ -3472,6 +3472,9 @@ name = "lzma-rust2"
 version = "0.15.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e20f57f9918e5bd7bc58c22cdd70a6afc7375d4dd9683af5f2b34bd3d2bba619"
+dependencies = [
+ "sha2",
+]
 
 [[package]]
 name = "malloc_buf"
@@ -3558,7 +3561,7 @@ dependencies = [
 
 [[package]]
 name = "minimage-app"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "bytemuck",
  "iced",
@@ -3577,7 +3580,7 @@ dependencies = [
 
 [[package]]
 name = "minimage-core"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "arboard",
  "bytemuck",
@@ -3613,6 +3616,19 @@ dependencies = [
  "windows 0.58.0",
  "zune-jpeg 0.4.21",
  "zune-png",
+]
+
+[[package]]
+name = "minimage-installer"
+version = "2.2.0"
+dependencies = [
+ "iced",
+ "lzma-rust2",
+ "png 0.18.1",
+ "rfd",
+ "sha2",
+ "windows 0.58.0",
+ "winresource",
 ]
 
 [[package]]

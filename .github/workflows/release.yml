@@ -51,16 +51,9 @@ jobs:
           "tag=v$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Run full Rust workspace test suite
-        run: cargo test --workspace
+        run: cargo test --workspace -- --test-threads=1
 
-      - name: Ensure NSIS 3.x is installed
-        shell: pwsh
-        run: |
-          if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and -not (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) {
-            choco install nsis -y --no-progress
-          }
-
-      - name: Build Release binary, NSIS installer & latest.json manifest
+      - name: Build Release binary, Aero Prism SFX installer & latest.json manifest
         shell: pwsh
         env:
           INPUT_NOTES_VI: ${{ github.event.inputs.notes_vi }}
