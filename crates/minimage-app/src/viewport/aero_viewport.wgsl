@@ -239,12 +239,17 @@ fn eval_scene_color(px: vec2<f32>, crisp_mode: bool) -> vec3<f32> {
 
     let uv = screen_px_to_img_uv(px);
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-        // Calm deep smoked ambient aura around image when not covering 100% of window
-        let clamped_uv = clamp(uv, vec2<f32>(0.02), vec2<f32>(0.98));
-        let edge_col = textureSampleLevel(base_tex, img_sampler, clamped_uv, 0.0).rgb;
-        let dist_edge = length(max(max(vec2<f32>(0.0) - uv, uv - vec2<f32>(1.0)), vec2<f32>(0.0)));
-        let halo = exp(-dist_edge * 4.5) * 0.22;
-        return vec3<f32>(0.032, 0.042, 0.062) + edge_col * halo;
+        // Pure Aero Prism darkroom canvas — zero edge-pixel sampling so text/invoices never streak
+        let center_d = distance(uv_scr, vec2<f32>(0.5, 0.46));
+        let radial_lift = exp(-center_d * center_d * 2.4) * 0.014;
+        let vig = 1.0 - 0.36 * smoothstep(0.38, 1.10, center_d * 1.28);
+        let base_slate = vec3<f32>(0.016, 0.022, 0.034)
+            + vec3<f32>(0.009, 0.014, 0.024) * (1.0 - uv_scr.y);
+        return clamp(
+            (base_slate + vec3<f32>(radial_lift * 0.72, radial_lift * 0.88, radial_lift * 1.15)) * vig,
+            vec3<f32>(0.0),
+            vec3<f32>(1.0),
+        );
     }
 
     let use_after = (u.has_after > 0.5) && (u.split_active < 0.5 || uv_scr.x >= u.split_x);

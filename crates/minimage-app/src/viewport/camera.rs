@@ -50,6 +50,42 @@ impl SpringCamera {
     pub fn set_viewport_size(&mut self, w: f32, h: f32) {
         self.view_w = w.max(1.0);
         self.view_h = h.max(1.0);
+        self.clamp_target_pan();
+        self.clamp_current_pan();
+    }
+
+    /// Computes safe horizontal/vertical pan bounds for a given scale:
+    /// - When the image fits within the viewport on an axis, centers it cleanly (max_pan = 0).
+    /// - When zoomed larger than the viewport, stops cleanly near the image edge with a small
+    ///   breathing clearance (40px X / 64px Y) so edge text stays readable clear of floating chrome
+    ///   without ever letting the photo drift off-screen.
+    fn pan_limits_for_scale(&self, scale: f32) -> (f32, f32) {
+        let (ew, eh) = self.effective_image_dims();
+        let disp_w = ew * scale;
+        let disp_h = eh * scale;
+        let max_x = if disp_w > self.view_w {
+            (disp_w - self.view_w) * 0.5 + 40.0
+        } else {
+            0.0
+        };
+        let max_y = if disp_h > self.view_h {
+            (disp_h - self.view_h) * 0.5 + 64.0
+        } else {
+            0.0
+        };
+        (max_x, max_y)
+    }
+
+    pub fn clamp_target_pan(&mut self) {
+        let (max_x, max_y) = self.pan_limits_for_scale(self.target_scale);
+        self.target_pan_x = self.target_pan_x.clamp(-max_x, max_x);
+        self.target_pan_y = self.target_pan_y.clamp(-max_y, max_y);
+    }
+
+    fn clamp_current_pan(&mut self) {
+        let (max_x, max_y) = self.pan_limits_for_scale(self.scale);
+        self.pan_x = self.pan_x.clamp(-max_x, max_x);
+        self.pan_y = self.pan_y.clamp(-max_y, max_y);
     }
 
     fn effective_image_dims(&self) -> (f32, f32) {
@@ -137,6 +173,7 @@ impl SpringCamera {
         self.target_pan_x = cx - (cx - self.target_pan_x) * ratio;
         self.target_pan_y = cy - (cy - self.target_pan_y) * ratio;
         self.target_scale = next;
+        self.clamp_target_pan();
     }
 
     pub fn pan_by(&mut self, dx: f32, dy: f32) {
@@ -144,6 +181,8 @@ impl SpringCamera {
         self.pan_y += dy;
         self.target_pan_x += dx;
         self.target_pan_y += dy;
+        self.clamp_target_pan();
+        self.clamp_current_pan();
     }
 
     pub fn toggle_double_click(&mut self, cursor_x: f32, cursor_y: f32) {
@@ -220,5 +259,36 @@ mod tests {
         }
         assert!(!cam.is_animating());
         assert!((cam.scale - cam.target_scale).abs() < 0.001);
+    }
+
+    #[test]
+    fn spring_camera_pan_clamps_to_image_bounds_and_centers_when_smaller() {
+        let mut cam = SpringCamera::default();
+        cam.set_viewport_size(1400.0, 900.0);
+        // Tall invoice image (1200 x 2400)
+        cam.set_image_size(1200, 2400);
+        cam.fit_immediate();
+
+        // At Fit scale, image fits completely inside viewport -> panning stays cleanly centered
+        cam.pan_by(500.0, -900.0);
+        assert_eq!(cam.pan_x, 0.0);
+        assert_eq!(cam.pan_y, 0.0);
+
+        // Zoom to 1.0x (1200px wide <= 1400, 2400px tall > 900)
+        cam.scale = 1.0;
+        cam.target_scale = 1.0;
+        cam.pan_by(400.0, -5000.0);
+        assert_eq!(cam.pan_x, 0.0, "Axis smaller than viewport must stay centered");
+        let expected_max_y = (2400.0 - 900.0) * 0.5 + 64.0;
+        assert!(
+            (cam.pan_y - (-expected_max_y)).abs() < 0.01,
+            "Vertical pan must stop cleanly near bottom edge (got {})",
+            cam.pan_y
+        );
+
+        // Zooming back out below viewport size must re-center target pan automatically
+        cam.zoom_at_cursor(700.0, 450.0, 0.25);
+        assert_eq!(cam.target_pan_x, 0.0);
+        assert_eq!(cam.target_pan_y, 0.0);
     }
 }
