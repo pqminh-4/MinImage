@@ -9,7 +9,7 @@ pub fn icon<'a>(svg_str: &'static str, size: f32, color: Color) -> svg::Svg<'a> 
         .style(move |_theme, _status| svg::Style { color: Some(color) })
 }
 
-/// Brand icon rendered with its own full gradient colors (Obsidian Aperture crystal mark).
+/// Brand icon rendered with its own full gradient colors (MinDesign v3.2 Solar Amber-Rose prism mark).
 pub fn brand_icon<'a>(size: f32) -> svg::Svg<'a> {
     svg::Svg::new(Handle::from_memory(BRAND_MARK.as_bytes()))
         .width(Length::Fixed(size))
@@ -19,18 +19,19 @@ pub fn brand_icon<'a>(size: f32) -> svg::Svg<'a> {
 pub const BRAND_MARK: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#3B82F6"/>
-      <stop offset="52%" stop-color="#6366F1"/>
-      <stop offset="100%" stop-color="#1E293B"/>
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="56%" stop-color="#EC4899"/>
+      <stop offset="100%" stop-color="#FB7185"/>
     </linearGradient>
     <linearGradient id="prism" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="100%" stop-color="#BAE6FD"/>
+      <stop offset="100%" stop-color="#FEF3C7"/>
     </linearGradient>
   </defs>
-  <rect x="1.5" y="1.5" width="29" height="29" rx="8" fill="url(#bg)" stroke="rgba(255,255,255,0.45)" stroke-width="1.2"/>
-  <path d="M16 7.5 L24 22.5 L8 22.5 Z" fill="none" stroke="url(#prism)" stroke-width="2" stroke-linejoin="round"/>
-  <circle cx="16" cy="17.2" r="2.7" fill="#FFFFFF"/>
+  <rect x="1.5" y="1.5" width="29" height="29" rx="8.5" fill="url(#bg)" stroke="rgba(255,255,255,0.52)" stroke-width="1.2"/>
+  <rect x="7" y="8" width="18" height="16" rx="3.2" fill="none" stroke="url(#prism)" stroke-width="1.9"/>
+  <circle cx="12.2" cy="13.2" r="1.8" fill="#FFFFFF"/>
+  <path d="M24.2 20.4 L19.6 15.8 C18.9 15.1 17.8 15.1 17.1 15.8 L10.2 22.8" fill="none" stroke="url(#prism)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>"##;
 
 pub const PHOTO_VIEWER: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -105,8 +106,8 @@ pub const SEARCH: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 
   <path d="M20 20l-3.8-3.8"/>
 </svg>"##;
 
-pub const WIN_MIN: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
-  <path d="M3.5 8.5h9"/>
+pub const WIN_MIN: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <rect x="3.2" y="7.6" width="9.6" height="1.4" rx="0.7" fill="currentColor"/>
 </svg>"##;
 
 pub const WIN_MAX: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35">
@@ -174,4 +175,15 @@ pub const ARROW_UP_CIRCLE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" vi
 pub const HOME: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
   <path d="M3 10.5L12 3l9 7.5"/>
   <path d="M5.5 9.5V20a1 1 0 0 0 1 1H10v-5.5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1V21h3.5a1 1 0 0 0 1-1V9.5"/>
+</svg>"##;
+
+pub const INFO: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="12" cy="12" r="9"/>
+  <path d="M12 16v-4.2"/>
+  <circle cx="12" cy="8.2" r="0.8" fill="currentColor" stroke="none"/>
+</svg>"##;
+
+pub const PIN: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M15 4.5l4.5 4.5-3.2 3.2 1.2 4.3-4.3-1.2-3.7 3.7-2.5-2.5 3.7-3.7-1.2-4.3 4.3 1.2L15 4.5z"/>
+  <path d="M5 19l4-4"/>
 </svg>"##;

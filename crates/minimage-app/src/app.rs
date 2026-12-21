@@ -109,6 +109,10 @@ pub fn boot() -> (MinImageApp, Task<Message>) {
         .map(|m| m.id.clone())
         .unwrap_or_else(|| "bg_u2netp".to_string());
 
+    let initial_theme_mode = prefs.parsed_theme_mode();
+    let initial_glass = prefs.glass_settings();
+    let layout_preset = minstudio_ui::LayoutPreset::default_for_app(minstudio_ui::AppId::MinImage);
+    let dock_state = layout_preset.initial_dock_state();
     let app = MinImageApp {
         services: Arc::clone(&services),
         window_id: None,
@@ -155,10 +159,16 @@ pub fn boot() -> (MinImageApp, Task<Message>) {
         split_x: 0.5,
         clipping_warn: false,
 
+        layout_preset,
         active_tool: initial_tool,
         right_panel_open,
         show_filmstrip: false,
         show_more_popover: false,
+        show_glass_popover: false,
+        dock_state,
+        theme_mode: initial_theme_mode,
+        backdrop_status: minstudio_ui::BackdropStatus::AcrylicActive,
+        glass: initial_glass,
         modal: launch.qa_open_modal,
         pending_delete: None,
         settings_tab: SettingsTab::DefaultApps,
@@ -329,6 +339,26 @@ pub fn title(app: &MinImageApp) -> String {
     }
 }
 
+pub fn theme(app: &MinImageApp) -> iced::Theme {
+    app.studio_theme().iced_theme()
+}
+
+pub fn style(app: &MinImageApp, _theme: &iced::Theme) -> iced::theme::Style {
+    app.studio_theme().application_style()
+}
+
+fn sync_window_backdrop(app: &MinImageApp) -> Task<Message> {
+    if app.window_id.is_some() {
+        minstudio_ui::apply_window_backdrop_with_blur(
+            app.theme_mode,
+            app.glass.blur_mode,
+            Message::BackdropApplied,
+        )
+    } else {
+        Task::none()
+    }
+}
+
 pub fn subscription(app: &MinImageApp) -> Subscription<Message> {
     let mut subs = vec![
         window::events().map(|(id, ev)| Message::WindowEvent(id, ev)),
@@ -345,8 +375,8 @@ pub fn subscription(app: &MinImageApp) -> Subscription<Message> {
         Subscription::run(external_signals_stream).map(Message::External),
     ];
 
-    // Zero idle GPU wakeups: only subscribe to vsync frames while spring camera animates!
-    if app.camera.is_animating() {
+    // Zero idle GPU wakeups: only subscribe to vsync frames while spring camera or hover-expand dock animates!
+    if app.camera.is_animating() || app.dock_state.is_animating() {
         subs.push(window::frames().map(Message::AnimationTick));
     }
 
@@ -382,7 +412,72 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
         Message::WindowIdResolved(id) => {
             app.window_id = id;
             if let Some(win_id) = id {
-                return window::scale_factor(win_id).map(Message::ScaleFactorResolved);
+                return Task::batch([
+                    window::scale_factor(win_id).map(Message::ScaleFactorResolved),
+                    sync_window_backdrop(app),
+                ]);
+            }
+            Task::none()
+        }
+        Message::BackdropApplied(status) => {
+            app.backdrop_status = status;
+            Task::none()
+        }
+        Message::SetThemeMode(mode) => {
+            app.theme_mode = mode;
+            app.prefs.set_theme_mode(mode);
+            app.prefs.save();
+            sync_window_backdrop(app)
+        }
+        Message::CycleThemeMode => {
+            let next = app.theme_mode.next();
+            app.theme_mode = next;
+            app.prefs.set_theme_mode(next);
+            app.prefs.save();
+            sync_window_backdrop(app)
+        }
+        Message::ToggleGlassPopover => {
+            // Theme & Glass settings live inside Settings modal (never as a main-screen popover)
+            app.show_glass_popover = false;
+            app.show_more_popover = false;
+            app.modal = Some(ModalKind::Settings);
+            Task::none()
+        }
+        Message::ApplyGlassSettings(glass) => {
+            app.glass = glass;
+            app.prefs.set_glass_settings(app.glass);
+            app.prefs.save();
+            sync_window_backdrop(app)
+        }
+        Message::SetBackdropFrost(v) => {
+            app.glass.backdrop_frost = v.clamp(0.0, 1.0);
+            app.prefs.set_glass_settings(app.glass);
+            app.prefs.save();
+            Task::none()
+        }
+        Message::SetMenuFrost(v) => {
+            app.glass.menu_expanded_frost = v.clamp(0.65, 0.98);
+            app.prefs.set_glass_settings(app.glass);
+            app.prefs.save();
+            Task::none()
+        }
+        Message::SetBackdropBlurMode(blur) => {
+            app.glass.blur_mode = blur;
+            app.prefs.set_glass_settings(app.glass);
+            app.prefs.save();
+            sync_window_backdrop(app)
+        }
+        Message::DockHover(hovered) => {
+            app.dock_state.set_hovered(hovered);
+            if app.dock_state.is_animating() {
+                app.last_tick_at = Some(Instant::now());
+            }
+            Task::none()
+        }
+        Message::ToggleDockPin => {
+            app.dock_state.toggle_pin();
+            if app.dock_state.is_animating() {
+                app.last_tick_at = Some(Instant::now());
             }
             Task::none()
         }
@@ -511,8 +606,9 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
                 app.estimated_fps = ((app.estimated_fps as f32 * 0.85) + (inst_fps * 0.15))
                     .round() as u32;
             }
-            let still = app.camera.step(dt);
-            if !still {
+            let cam_still = app.camera.step(dt);
+            let dock_still = app.dock_state.tick(dt);
+            if !cam_still && !dock_still {
                 app.last_tick_at = None;
             }
             Task::none()
@@ -586,6 +682,7 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
             }
             ViewportEvent::ClickCanvasOutsidePopovers => {
                 app.show_more_popover = false;
+                app.show_glass_popover = false;
                 Task::none()
             }
         },
@@ -1138,15 +1235,20 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
         }
         Message::ToggleMorePopover => {
             app.show_more_popover = !app.show_more_popover;
+            if app.show_more_popover {
+                app.show_glass_popover = false;
+            }
             Task::none()
         }
         Message::ClosePopovers => {
             app.show_more_popover = false;
+            app.show_glass_popover = false;
             Task::none()
         }
         Message::OpenModal(kind) => {
             app.modal = Some(kind);
             app.show_more_popover = false;
+            app.show_glass_popover = false;
             app.command_query.clear();
             app.command_selected_idx = 0;
             match kind {
@@ -2954,7 +3056,9 @@ pub fn view(app: &MinImageApp) -> Element<'_, Message> {
             clipping_warn: app.clipping_warn,
             glass_regions,
             modal_open: app.modal.is_some(),
-            popover_open: app.show_more_popover,
+            popover_open: app.show_more_popover || app.show_glass_popover,
+            backdrop_alpha: app.see_through_backdrop_alpha(),
+            panel_alpha: app.glass.menu_expanded_frost.clamp(0.74, 0.96),
             time_sec,
         })
         .width(Length::Fill)
@@ -2997,6 +3101,11 @@ pub fn view(app: &MinImageApp) -> Element<'_, Message> {
     // Minimal top-left MinImage mark & top-right window controls
     stack = stack.push(views::overlays::view_top_chrome(app));
 
+    // VisionOS v3.1 Live Glass Settings Popover (anchored cleanly below top-right Glass pill)
+    if let Some(glass_pop) = views::overlays::view_glass_popover(app) {
+        stack = stack.push(glass_pop);
+    }
+
     if let Some(toast) = views::overlays::view_toast(app) {
         stack = stack.push(toast);
     }
@@ -3020,8 +3129,9 @@ fn handle_keyboard(app: &mut MinImageApp, ev: keyboard::Event) -> Task<Message> 
             app.pending_delete = None;
             return Task::none();
         }
-        if app.show_more_popover {
+        if app.show_more_popover || app.show_glass_popover {
             app.show_more_popover = false;
+            app.show_glass_popover = false;
             return Task::none();
         }
         if app.is_fullscreen {
@@ -3157,6 +3267,7 @@ pub(crate) fn reset_to_home(app: &mut MinImageApp, release_caches: bool) {
     app.right_panel_open = false;
     app.show_filmstrip = false;
     app.show_more_popover = false;
+    app.show_glass_popover = false;
     app.pending_delete = None;
     app.modal = None;
 

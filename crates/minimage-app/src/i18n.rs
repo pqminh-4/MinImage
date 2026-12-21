@@ -46,10 +46,16 @@ pub struct AppPrefs {
     pub auto_check_updates: bool,
     pub last_update_check_unix: i64,
     pub skipped_update_version: Option<String>,
+    // MinDesign v3.1 VisionOS Theme & Glass Settings
+    pub theme_mode: String,
+    pub backdrop_frost: f32,
+    pub menu_frost: f32,
+    pub clear_glass: bool,
 }
 
 impl Default for AppPrefs {
     fn default() -> Self {
+        let glass = minstudio_ui::GlassSettings::balanced();
         Self {
             lang: Lang::Vi,
             cache_budget_mb: 768,
@@ -59,11 +65,53 @@ impl Default for AppPrefs {
             auto_check_updates: true,
             last_update_check_unix: 0,
             skipped_update_version: None,
+            theme_mode: "vision_glass".to_string(),
+            backdrop_frost: glass.backdrop_frost,
+            menu_frost: glass.menu_expanded_frost,
+            clear_glass: matches!(glass.blur_mode, minstudio_ui::BackdropBlurMode::ClearGlass),
         }
     }
 }
 
 impl AppPrefs {
+    pub fn parsed_theme_mode(&self) -> minstudio_ui::ThemeMode {
+        match self.theme_mode.as_str() {
+            "vision_glass_light" => minstudio_ui::ThemeMode::VisionGlassLight,
+            "obsidian_aurora" => minstudio_ui::ThemeMode::ObsidianAurora,
+            "luminous_pearl" => minstudio_ui::ThemeMode::LuminousPearl,
+            "optical_lite" => minstudio_ui::ThemeMode::OpticalLite,
+            _ => minstudio_ui::ThemeMode::VisionGlass,
+        }
+    }
+
+    pub fn set_theme_mode(&mut self, mode: minstudio_ui::ThemeMode) {
+        self.theme_mode = match mode {
+            minstudio_ui::ThemeMode::VisionGlass => "vision_glass",
+            minstudio_ui::ThemeMode::VisionGlassLight => "vision_glass_light",
+            minstudio_ui::ThemeMode::ObsidianAurora => "obsidian_aurora",
+            minstudio_ui::ThemeMode::LuminousPearl => "luminous_pearl",
+            minstudio_ui::ThemeMode::OpticalLite => "optical_lite",
+        }
+        .to_string();
+    }
+
+    pub fn glass_settings(&self) -> minstudio_ui::GlassSettings {
+        minstudio_ui::GlassSettings {
+            backdrop_frost: self.backdrop_frost.clamp(0.0, 1.0),
+            menu_expanded_frost: self.menu_frost.clamp(0.65, 0.98),
+            blur_mode: if self.clear_glass {
+                minstudio_ui::BackdropBlurMode::ClearGlass
+            } else {
+                minstudio_ui::BackdropBlurMode::Win11Acrylic
+            },
+        }
+    }
+
+    pub fn set_glass_settings(&mut self, g: minstudio_ui::GlassSettings) {
+        self.backdrop_frost = g.backdrop_frost.clamp(0.0, 1.0);
+        self.menu_frost = g.menu_expanded_frost.clamp(0.65, 0.98);
+        self.clear_glass = matches!(g.blur_mode, minstudio_ui::BackdropBlurMode::ClearGlass);
+    }
     fn prefs_path() -> PathBuf {
         minimage_core::app_data_dir().join("prefs_v2.json")
     }

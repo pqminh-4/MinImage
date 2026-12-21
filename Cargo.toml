@@ -3,7 +3,7 @@ members = ["crates/minimage-core", "crates/minimage-app", "crates/minimage-insta
 resolver = "2"
 
 [workspace.package]
-version = "2.2.2"
+version = "2.3.0"
 edition = "2021"
 authors = ["MinImage Studio"]
 
@@ -74,3 +74,7 @@ codegen-units = 4
 lto = "thin"
 opt-level = 3
 strip = true
+
+[patch.crates-io]
+iced_wgpu = { path = "vendor/mindesign/crates/iced_wgpu" }
+iced_winit = { path = "vendor/mindesign/crates/iced_winit" }

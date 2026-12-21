@@ -70,6 +70,7 @@ fn make_test_app() -> MinImageApp {
             auto_check_updates: true,
             last_update_check_unix: 0,
             skipped_update_version: None,
+            ..Default::default()
         },
         started_at: Instant::now(),
         last_tick_at: None,
@@ -110,10 +111,16 @@ fn make_test_app() -> MinImageApp {
         split_x: 0.5,
         clipping_warn: false,
 
+        layout_preset: minstudio_ui::LayoutPreset::default_for_app(minstudio_ui::AppId::MinImage),
         active_tool: DockTool::Viewer,
         right_panel_open: false,
         show_filmstrip: false,
         show_more_popover: false,
+        show_glass_popover: false,
+        dock_state: minstudio_ui::FloatingDockState::compact_minimal(),
+        theme_mode: minstudio_ui::ThemeMode::VisionGlass,
+        backdrop_status: minstudio_ui::BackdropStatus::AcrylicActive,
+        glass: minstudio_ui::GlassSettings::balanced(),
         modal: None,
         pending_delete: None,
         settings_tab: SettingsTab::DefaultApps,
@@ -499,4 +506,85 @@ fn test_go_home_and_close_to_tray_reset_photo_and_release_cache() {
         "Closing to tray must flush cached 4K RGBA frames to free RAM"
     );
     assert_eq!(app.services.frame_cache.lock().stats().1, 0);
+}
+
+#[test]
+fn test_vision_glass_modes_presets_and_floating_dock_expand() {
+    let mut app = make_test_app();
+    assert_eq!(app.theme_mode, minstudio_ui::ThemeMode::VisionGlass);
+    assert!(app.see_through_backdrop_alpha() < 0.5);
+
+    // Cycle through all 5 modes back to VisionGlass
+    for expected in [
+        minstudio_ui::ThemeMode::VisionGlassLight,
+        minstudio_ui::ThemeMode::ObsidianAurora,
+        minstudio_ui::ThemeMode::LuminousPearl,
+        minstudio_ui::ThemeMode::OpticalLite,
+        minstudio_ui::ThemeMode::VisionGlass,
+    ] {
+        let _ = update(&mut app, Message::CycleThemeMode);
+        assert_eq!(app.theme_mode, expected);
+    }
+
+    // Opaque mode must force full 1.0 backdrop alpha
+    let _ = update(&mut app, Message::SetThemeMode(minstudio_ui::ThemeMode::OpticalLite));
+    assert!((app.see_through_backdrop_alpha() - 1.0).abs() < 1e-4);
+
+    // Presets and hover/pin state on Slim Left Pill Dock (`FloatingDockState::compact_minimal()`)
+    let _ = update(&mut app, Message::SetThemeMode(minstudio_ui::ThemeMode::VisionGlass));
+    let _ = update(
+        &mut app,
+        Message::ApplyGlassSettings(minstudio_ui::GlassSettings::clear()),
+    );
+    assert_eq!(
+        app.glass.blur_mode,
+        minstudio_ui::BackdropBlurMode::ClearGlass
+    );
+    assert_eq!(app.layout_preset, minstudio_ui::LayoutPreset::UltraMinimalFocus);
+    assert!(!app.right_panel_open, "Option 2 EXIF/Inspector right_card must start collapsed");
+    assert!(!app.is_dock_expanded());
+    assert_eq!(app.dock_state.width, minstudio_ui::DOCK_METRICS.collapsed_width);
+
+    let _ = update(&mut app, Message::DockHover(true));
+    assert!(app.is_dock_expanded());
+    assert!(app.dock_state.is_animating());
+    for _ in 0..60 {
+        app.dock_state.tick(0.016);
+    }
+    assert!(
+        (app.dock_state.width - minstudio_ui::DOCK_METRICS.expanded_width).abs() < 0.5,
+        "Dock should smoothly expand to expanded_width"
+    );
+
+    let _ = update(&mut app, Message::ToggleDockPin);
+    let _ = update(&mut app, Message::DockHover(false));
+    assert!(app.is_dock_expanded());
+}
+
+#[test]
+fn test_option2_dynamic_island_toggles_exif_split_and_ai_upscale() {
+    let mut app = make_test_app();
+    app.base_frame = Some((1, make_test_frame("sunset.arw", 4032, 3024)));
+
+    // Option 2 default: right_card collapsed & split curtain inactive
+    assert!(!app.right_panel_open);
+    assert!(!app.split_active);
+
+    // 1. Dynamic Island EXIF toggle -> opens Viewer/EXIF Inspector on demand, second click collapses
+    let _ = update(&mut app, Message::SelectDockTool(DockTool::Viewer));
+    assert!(app.right_panel_open);
+    assert_eq!(app.active_tool, DockTool::Viewer);
+    let _ = update(&mut app, Message::SelectDockTool(DockTool::Viewer));
+    assert!(!app.right_panel_open);
+
+    // 2. Dynamic Island Split Curtain toggle
+    let _ = update(&mut app, Message::ToggleSplitCompare);
+    assert!(app.split_active);
+    let _ = update(&mut app, Message::ToggleSplitCompare);
+    assert!(!app.split_active);
+
+    // 3. Dynamic Island ONNX AI Upscale toggle -> opens AiSharpen floating card
+    let _ = update(&mut app, Message::SelectDockTool(DockTool::AiSharpen));
+    assert!(app.right_panel_open);
+    assert_eq!(app.active_tool, DockTool::AiSharpen);
 }

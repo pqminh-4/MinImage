@@ -22,7 +22,7 @@ struct Uniforms {
     time: f32,                 // Subtle ambient drift on welcome stage
     dev_a: vec4<f32>,          // exposure, contrast, highlights, shadows
     dev_b: vec4<f32>,          // temperature, tint, saturation, vibrance
-    vignette_pad: vec4<f32>,   // vignette, blur_strength, 0, 0
+    vignette_pad: vec4<f32>,   // vignette, backdrop_alpha (0.14..1.0), modal_open, panel_alpha (0.74..0.96)
     // Up to 6 detached VisionOS floating frosted-glass regions in PHYSICAL px: [x, y, w, h]
     glass_rects: array<vec4<f32>, 6>,
     // [corner_radius_px, tint_alpha, active (0/1), style (0=dark crystal, 1=bright frosted)]
@@ -338,6 +338,22 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let px = in.uv_screen * u.viewport;
     var color = eval_scene_color(px, true);
 
+    // See-through frosted alpha:
+    // - Live photo pixels ALWAYS stay 100% opaque (photographic darkroom fidelity!)
+    // - Welcome stage & outer non-photo surround honor user's VisionOS Backdrop Frost slider
+    let backdrop_a = clamp(u.vignette_pad.y, 0.14, 1.0);
+    let panel_a = clamp(u.vignette_pad.w, 0.74, 0.96);
+    var out_alpha = 1.0;
+    if (u.has_image < 0.5) {
+        out_alpha = backdrop_a;
+    } else {
+        let img_uv = screen_px_to_img_uv(px);
+        let outside_photo = img_uv.x < 0.0 || img_uv.x > 1.0 || img_uv.y < 0.0 || img_uv.y > 1.0;
+        if (outside_photo && backdrop_a < 0.99) {
+            out_alpha = clamp(backdrop_a * 0.85 + 0.14, 0.22, 1.0);
+        }
+    }
+
     // Hardware Before/After Split Curtain Divider Line + Handle
     if (u.has_image > 0.5 && u.split_active > 0.5) {
         let split_px = u.split_x * u.viewport.x;
@@ -346,6 +362,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         if (dx < line_w + 1.0) {
             let a = 1.0 - smoothstep(line_w * 0.5, line_w + 1.0, dx);
             color = mix(color, vec3<f32>(1.0, 1.0, 1.0), a * 0.88);
+            out_alpha = max(out_alpha, a * 0.92);
         }
         // Center crystal drag handle circle
         let handle_d = distance(px, vec2<f32>(split_px, u.viewport.y * 0.5));
@@ -355,6 +372,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             let fill = 1.0 - smoothstep(hr - 2.0 * u.dpr, hr - 0.5 * u.dpr, handle_d);
             color = mix(color, vec3<f32>(0.96, 0.98, 1.0), rim * 0.85);
             color = mix(color, vec3<f32>(0.08, 0.11, 0.16), fill * 0.72);
+            out_alpha = max(out_alpha, max(rim, fill) * 0.92);
         }
     }
 
@@ -362,6 +380,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // so the modal's own VisionOS frosted crystal card stays 100% luminous and clear!
     if (u.vignette_pad.z > 0.5) {
         color = mix(color, vec3<f32>(0.015, 0.025, 0.045), 0.52);
+        out_alpha = max(out_alpha, 0.62);
     }
 
     // Apply VisionOS Real-Time Frosted Crystal Glass Regions (SDF + Golden-Angle Blur + Specular Rim)
@@ -393,7 +412,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             let luma_b = dot(blurred, vec3<f32>(0.2126, 0.7152, 0.0722));
             let sat_blur = mix(vec3<f32>(luma_b), blurred, 1.22);
             let tint_col = select(vec3<f32>(0.075, 0.105, 0.155), vec3<f32>(0.135, 0.175, 0.235), gmeta.w > 0.5);
-            var glass = mix(sat_blur, tint_col, clamp(gmeta.y, 0.20, 0.78));
+            var glass = mix(sat_blur, tint_col, clamp(gmeta.y, 0.20, 0.84));
 
             // Gentle top-down luminous VisionOS inner sheen
             let norm_y = clamp((rel.y / max(half_sz.y, 1.0)) * 0.5 + 0.5, 0.0, 1.0);
@@ -406,8 +425,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             glass = mix(glass, vec3<f32>(0.94, 0.97, 1.0), clamp(rim_band * (top_light * 0.46 + top_glint * 0.38), 0.0, 0.88));
 
             color = mix(color, glass, aa);
+            out_alpha = max(out_alpha, mix(out_alpha, panel_a, aa));
         }
     }
 
-    return vec4<f32>(color, 1.0);
+    return vec4<f32>(color, out_alpha);
 }

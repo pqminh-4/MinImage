@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 minimage-core = { path = "../minimage-core" }
+minstudio-ui = { path = "../../vendor/mindesign/crates/minstudio-ui" }
 
 iced = { version = "0.14.0", features = [
     "wgpu",

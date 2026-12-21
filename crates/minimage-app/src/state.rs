@@ -167,6 +167,7 @@ pub struct BackendServices {
 pub enum Message {
     // Window & Lifecycle
     WindowIdResolved(Option<window::Id>),
+    BackdropApplied(minstudio_ui::BackdropStatus),
     ScaleFactorResolved(f32),
     WindowEvent(window::Id, window::Event),
     External(ExternalSignal),
@@ -179,6 +180,18 @@ pub enum Message {
     GoHome,
     CloseWindowRequested,
     ForceQuit,
+
+    // MinDesign v3.1 VisionOS Theme, Floating Dock & Live Glass Settings
+    SetThemeMode(minstudio_ui::ThemeMode),
+    #[allow(dead_code)]
+    CycleThemeMode,
+    ToggleGlassPopover,
+    ApplyGlassSettings(minstudio_ui::GlassSettings),
+    SetBackdropFrost(f32),
+    SetMenuFrost(f32),
+    SetBackdropBlurMode(minstudio_ui::BackdropBlurMode),
+    DockHover(bool),
+    ToggleDockPin,
 
     // Background warmup completions
     GpuReady(GpuEngineInfo),
@@ -426,11 +439,17 @@ pub struct MinImageApp {
     pub split_x: f32,
     pub clipping_warn: bool,
 
-    // UI navigation & overlays
+    // UI navigation & overlays (MinDesign v3.2 — Option 2: Ultra-Minimal Focus)
+    pub layout_preset: minstudio_ui::LayoutPreset,
     pub active_tool: DockTool,
     pub right_panel_open: bool,
     pub show_filmstrip: bool,
     pub show_more_popover: bool,
+    pub show_glass_popover: bool,
+    pub dock_state: minstudio_ui::FloatingDockState,
+    pub theme_mode: minstudio_ui::ThemeMode,
+    pub backdrop_status: minstudio_ui::BackdropStatus,
+    pub glass: minstudio_ui::GlassSettings,
     pub modal: Option<ModalKind>,
     pub pending_delete: Option<PathBuf>,
     pub settings_tab: SettingsTab,
@@ -502,6 +521,26 @@ impl MinImageApp {
         self.base_frame.is_some()
     }
 
+    pub fn studio_theme(&self) -> minstudio_ui::StudioTheme {
+        crate::theme::minimage_studio_theme_for(self.theme_mode, self.backdrop_status, self.glass)
+    }
+
+    #[allow(dead_code)]
+    pub fn is_dock_expanded(&self) -> bool {
+        self.dock_state.is_expanded()
+    }
+
+    /// Backdrop alpha for Welcome / non-photo darkroom surround when see-through DWM Acrylic/ClearGlass is active.
+    pub fn see_through_backdrop_alpha(&self) -> f32 {
+        let ms = self.studio_theme();
+        if ms.is_translucent && ms.backdrop_active {
+            // Map user's backdrop_frost (0.0..1.0) to clean glass veil (0.14..0.88)
+            0.14 + self.glass.backdrop_frost.clamp(0.0, 1.0) * 0.74
+        } else {
+            1.0
+        }
+    }
+
     pub fn layout_metrics(&self) -> AeroLayoutMetrics {
         let win_w = self.win_size.0.max(640.0);
         let win_h = self.win_size.1.max(460.0);
@@ -511,37 +550,41 @@ impl MinImageApp {
             || self.is_decoding
             || self.is_raw_stage2_pending
             || self.metadata.as_ref().is_some_and(|md| md.has_gps);
-        let desired_island_w: f32 = if has_extra_badges { 418.0 } else { 346.0 };
-        // Keep clear of top-left brand (~120px) and top-right win_controls (~220px) on narrow windows
-        let island_w = desired_island_w.min((win_w - 420.0).max(220.0));
-        let island_h = 36.0;
-        let island_y = 20.0;
+        let desired_island_w: f32 = if has_extra_badges { 540.0 } else { 496.0 };
+        // Keep clear of top-left brand (~210px) and top-right win_controls (~340px) on narrow windows
+        let island_w = desired_island_w.min((win_w - 420.0).max(240.0));
+        let island_h = 38.0;
+        let island_y = 12.0;
 
-        let dock_x = 18.0;
-        let dock_w = 52.0;
-        let dock_h = 264.0;
+        let dock_x = 16.0;
+        let dock_w = self.dock_state.width;
+        let dock_h = if self.dock_state.width >= 118.0 {
+            326.0
+        } else {
+            278.0
+        };
 
         let right_w = match self.active_tool {
-            DockTool::BatchLab => 332.0,
-            _ => 308.0,
+            DockTool::BatchLab => 336.0,
+            _ => 314.0,
         };
         let desired_right_h = match self.active_tool {
-            DockTool::AiCutout => 456.0,
-            DockTool::AiSharpen => 424.0,
-            DockTool::Viewer => (win_h - 144.0).clamp(380.0, 568.0),
-            DockTool::BatchLab => (win_h - 144.0).clamp(400.0, 580.0),
-            DockTool::PrivacyShield => (win_h - 156.0).clamp(360.0, 520.0),
+            DockTool::AiCutout => 468.0,
+            DockTool::AiSharpen => 432.0,
+            DockTool::Viewer => (win_h - 144.0).clamp(380.0, 584.0),
+            DockTool::BatchLab => (win_h - 144.0).clamp(400.0, 592.0),
+            DockTool::PrivacyShield => (win_h - 156.0).clamp(360.0, 536.0),
         };
         let right_h = desired_right_h.min((win_h - 128.0).max(260.0));
-        let right_margin = 20.0;
+        let right_margin = 18.0;
 
         let desired_cap_w: f32 = if self.folder_entries.len() > 1 {
-            396.0
+            500.0
         } else {
-            344.0
+            440.0
         };
-        let capsule_w = desired_cap_w.min((win_w - 48.0).max(280.0));
-        let capsule_h = 46.0;
+        let capsule_w = desired_cap_w.min((win_w - 48.0).max(300.0));
+        let capsule_h = 48.0;
         let capsule_bottom = 18.0;
 
         let strip_w = (win_w - 180.0).clamp(340.0, 820.0);
@@ -598,41 +641,53 @@ impl MinImageApp {
         }
     }
 
-    /// Computes pixel-exact WGSL frosted glass SDF rectangles matching Iced's floating overlays!
+    /// Computes hit-test exclusion & optional WGSL frosted glass SDF rectangles matching Iced's
+    /// floating Option 2 (Ultra-Minimal Focus) overlays.
+    ///
+    /// Note: Option 2 panels styled natively by `minstudio-ui` (`focus_island_style`,
+    /// `floating_dock_style_expanded`, `bottom_dock_style`, `focus_floating_inspector_style`,
+    /// `focus_hero_stage_style`) set `blur_backdrop = false` so they stay razor-sharp across all
+    /// 5 ThemeModes without double-border overlap while still shielding mouse/wheel input from
+    /// bleeding into the 100% opaque DX12 photo viewport.
     pub fn compute_glass_regions(&self) -> [GlassRegion; 6] {
         let m = self.layout_metrics();
         let mut regions = [GlassRegion::default(); 6];
         let has_img = self.has_image();
 
-        // 0: Top-center Dynamic Island (disabled behind modals to avoid redundant 20-tap blur)
-        if self.modal.is_none() && (has_img || self.batch_busy || self.ai_busy) {
+        let menu_frost = self.glass.menu_expanded_frost.clamp(0.65, 0.98);
+        let card_tint = (0.36 + (menu_frost - 0.65) * 0.95).clamp(0.36, 0.74);
+
+        // 0: Top-center Dynamic Island (styled by `focus_dynamic_island` / `focus_island_style`)
+        if self.modal.is_none() && (has_img || self.batch_busy || self.ai_busy || self.is_decoding) {
             regions[0] = GlassRegion {
                 x: (m.win_w - m.island_w) * 0.5,
                 y: m.island_y,
                 w: m.island_w,
                 h: m.island_h,
                 radius: m.island_h * 0.5,
-                tint_alpha: 0.42,
+                tint_alpha: card_tint,
                 active: true,
                 bright: true,
+                blur_backdrop: false,
             };
         }
 
-        // 1: Left detached 5-icon Crystal Dock
-        if self.modal.is_none() && (has_img || self.right_panel_open) {
+        // 1: Slim Left Hover-Expand Pill Dock (`FloatingDockState::compact_minimal()`)
+        if self.modal.is_none() {
             regions[1] = GlassRegion {
                 x: m.dock_x,
                 y: (m.win_h - m.dock_h) * 0.5,
                 w: m.dock_w,
                 h: m.dock_h,
-                radius: m.dock_w * 0.5,
-                tint_alpha: 0.46,
+                radius: 30.0,
+                tint_alpha: (card_tint + 0.04).min(0.76),
                 active: true,
                 bright: false,
+                blur_backdrop: false,
             };
         }
 
-        // 2: Right detached VisionOS Floating Card
+        // 2: On-demand Right Floating Glass Inspector / AI / Batch / Privacy Card
         if self.right_panel_open && self.modal.is_none() {
             regions[2] = GlassRegion {
                 x: m.win_w - m.right_margin - m.right_w,
@@ -640,13 +695,14 @@ impl MinImageApp {
                 w: m.right_w,
                 h: m.right_h,
                 radius: 24.0,
-                tint_alpha: 0.44,
+                tint_alpha: (card_tint + 0.06).min(0.78),
                 active: true,
                 bright: true,
+                blur_backdrop: false,
             };
         }
 
-        // 3: Bottom detached curved Glass Capsule
+        // 3: Featherlight Bottom Floating Action Dock (`bottom_action_dock`)
         if self.modal.is_none() && has_img {
             regions[3] = GlassRegion {
                 x: (m.win_w - m.capsule_w) * 0.5,
@@ -654,13 +710,14 @@ impl MinImageApp {
                 w: m.capsule_w,
                 h: m.capsule_h,
                 radius: m.capsule_h * 0.5,
-                tint_alpha: 0.46,
+                tint_alpha: (card_tint + 0.04).min(0.76),
                 active: true,
                 bright: false,
+                blur_backdrop: false,
             };
         }
 
-        // 4: Collapsible Filmstrip glass strip
+        // 4: Collapsible Filmstrip glass strip (retains real-time GPU frosted blur)
         if has_img && self.show_filmstrip && !self.folder_entries.is_empty() && self.modal.is_none()
         {
             regions[4] = GlassRegion {
@@ -669,13 +726,14 @@ impl MinImageApp {
                 w: m.strip_w,
                 h: m.strip_h,
                 radius: 20.0,
-                tint_alpha: 0.50,
+                tint_alpha: (card_tint + 0.08).min(0.78),
                 active: true,
                 bright: false,
+                blur_backdrop: true,
             };
         }
 
-        // 5: Centered Modal or Welcome Card
+        // 5: Centered Modal (retains real-time GPU frosted blur); Welcome uses `focus_stage_frame`
         if self.modal.is_some() {
             regions[5] = GlassRegion {
                 x: (m.win_w - m.center_w) * 0.5,
@@ -683,20 +741,10 @@ impl MinImageApp {
                 w: m.center_w,
                 h: m.center_h,
                 radius: 24.0,
-                tint_alpha: 0.78,
+                tint_alpha: (0.68 + (menu_frost - 0.65) * 0.30).clamp(0.68, 0.84),
                 active: true,
                 bright: true,
-            };
-        } else if !has_img && !self.right_panel_open {
-            regions[5] = GlassRegion {
-                x: (m.win_w - m.center_w) * 0.5,
-                y: (m.win_h - m.center_h) * 0.5,
-                w: m.center_w,
-                h: m.center_h,
-                radius: 26.0,
-                tint_alpha: 0.44,
-                active: true,
-                bright: true,
+                blur_backdrop: true,
             };
         }
 

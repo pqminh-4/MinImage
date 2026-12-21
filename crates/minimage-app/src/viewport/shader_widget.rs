@@ -21,6 +21,9 @@ pub struct GlassRegion {
     pub tint_alpha: f32,
     pub active: bool,
     pub bright: bool,
+    /// When true, `aero_viewport.wgsl` also renders a 20-tap GPU frosted blur behind this rect.
+    /// When false, the rect still shields floating Iced v3.2 glass overlays from photo pan/zoom/grab.
+    pub blur_backdrop: bool,
 }
 
 #[repr(C)]
@@ -77,6 +80,8 @@ pub struct AeroViewportProgram {
     pub glass_regions: [GlassRegion; 6],
     pub modal_open: bool,
     pub popover_open: bool,
+    pub backdrop_alpha: f32,
+    pub panel_alpha: f32,
     pub time_sec: f32,
 }
 
@@ -121,8 +126,8 @@ impl shader::Program<ViewportEvent> for AeroViewportProgram {
         };
 
         // Ignore mouse interaction when hovering inside an active floating VisionOS glass panel
-        // or the top window chrome bar (y <= 46)
-        let inside_glass = pos.y <= 46.0
+        // or the top spatial header / Dynamic Island strip (y <= 58)
+        let inside_glass = pos.y <= 58.0
             || self.glass_regions.iter().any(|g| {
                 g.active
                     && pos.x >= g.x
@@ -241,6 +246,8 @@ impl shader::Program<ViewportEvent> for AeroViewportProgram {
             clipping_warn: self.clipping_warn,
             glass_regions: self.glass_regions,
             modal_open: self.modal_open,
+            backdrop_alpha: self.backdrop_alpha,
+            panel_alpha: self.panel_alpha,
             time_sec: self.time_sec,
         }
     }
@@ -261,7 +268,7 @@ impl shader::Program<ViewportEvent> for AeroViewportProgram {
             return mouse::Interaction::Grabbing;
         }
         if let Some(pos) = cursor.position_in(bounds) {
-            let inside_glass = pos.y <= 46.0
+            let inside_glass = pos.y <= 58.0
                 || self.glass_regions.iter().any(|g| {
                     g.active
                         && pos.x >= g.x
@@ -297,6 +304,8 @@ pub struct AeroViewportPrimitive {
     clipping_warn: bool,
     glass_regions: [GlassRegion; 6],
     modal_open: bool,
+    backdrop_alpha: f32,
+    panel_alpha: f32,
     time_sec: f32,
 }
 
@@ -522,7 +531,7 @@ impl Pipeline for AeroViewportPipeline {
                 entry_point: Some("fs_main"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
-                    blend: Some(wgpu::BlendState::REPLACE),
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
                 compilation_options: Default::default(),
@@ -672,7 +681,7 @@ impl Primitive for AeroViewportPrimitive {
             glass_meta[i] = [
                 g.radius * dpr,
                 g.tint_alpha,
-                if g.active { 1.0 } else { 0.0 },
+                if g.active && g.blur_backdrop { 1.0 } else { 0.0 },
                 if g.bright { 1.0 } else { 0.0 },
             ];
         }
@@ -705,9 +714,9 @@ impl Primitive for AeroViewportPrimitive {
             ],
             vignette_pad: [
                 self.develop.vignette,
-                1.0,
+                self.backdrop_alpha,
                 if self.modal_open { 1.0 } else { 0.0 },
-                0.0,
+                self.panel_alpha,
             ],
             glass_rects,
             glass_meta,

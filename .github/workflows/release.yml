@@ -59,26 +59,55 @@ jobs:
           INPUT_NOTES_VI: ${{ github.event.inputs.notes_vi }}
           INPUT_NOTES_EN: ${{ github.event.inputs.notes_en }}
         run: |
-          $prevTag = git describe --tags --abbrev=0 HEAD~1 2>$null
-          if ($prevTag) {
-            $autoNotes = (git log "$prevTag..HEAD" --pretty=format:"- %s") -join "`n"
-          } else {
-            $autoNotes = (git log -n 10 --pretty=format:"- %s") -join "`n"
-          }
-          $notesEn = if ([string]::IsNullOrWhiteSpace($env:INPUT_NOTES_EN)) { $autoNotes } else { $env:INPUT_NOTES_EN }
-          $notesVi = if ([string]::IsNullOrWhiteSpace($env:INPUT_NOTES_VI)) { $notesEn } else { $env:INPUT_NOTES_VI }
+          $ErrorActionPreference = "Stop"
+          $defaultNotesVi = @(
+            '- Giao diện MinDesign v3.2 Ultra-Minimal Focus với kính mờ xuyên thấu Windows 11 thật (DX12 DirectComposition + WS_EX_NOREDIRECTIONBITMAP) và lớp bảo vệ WM_STYLECHANGING chống bóng nút _ [] x khi phóng to/khôi phục.'
+            '- Khung xem ảnh DX12 120fps tràn viền không nhiễu: đưa toàn bộ 5 chế độ hiển thị, thanh trượt Độ mờ nền & Độ đục Dock vào Cài đặt.'
+            '- Sửa sắc nét biểu tượng thu nhỏ cửa sổ và giữ trọn bộ cài 1 tệp Aero Prism SFX (LZMA2 + SHA-256) cùng cập nhật tự động không UAC.'
+          ) -join "`n"
+          $defaultNotesEn = @(
+            '- MinDesign v3.2 Ultra-Minimal Focus UI with true Windows 11 see-through frosted glass (DX12 DirectComposition + WS_EX_NOREDIRECTIONBITMAP) and Win32 WM_STYLECHANGING frameless maximize guard.'
+            '- Distraction-free 120fps DX12 photo canvas: moved all 5 glass modes, Backdrop Frost, and Dock Opacity controls into Settings.'
+            '- Crisp window minimize glyph and full Aero Prism pure-Rust 1-file SFX installer (LZMA2 + SHA-256) with zero-UAC OTA auto-updates.'
+          ) -join "`n"
+          $notesEn = if ([string]::IsNullOrWhiteSpace($env:INPUT_NOTES_EN)) { $defaultNotesEn } else { $env:INPUT_NOTES_EN }
+          $notesVi = if ([string]::IsNullOrWhiteSpace($env:INPUT_NOTES_VI)) { $defaultNotesVi } else { $env:INPUT_NOTES_VI }
+
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          $viFile = Join-Path $env:RUNNER_TEMP "notes_vi.txt"
+          $enFile = Join-Path $env:RUNNER_TEMP "notes_en.txt"
+          [System.IO.File]::WriteAllText($viFile, $notesVi, $utf8NoBom)
+          [System.IO.File]::WriteAllText($enFile, $notesEn, $utf8NoBom)
 
           .\scripts\build-installer.ps1 `
             -Repo "${{ github.repository }}" `
-            -NotesVi $notesVi `
-            -NotesEn $notesEn
+            -NotesViFile $viFile `
+            -NotesEnFile $enFile
+
+          $ver = "${{ steps.meta.outputs.version }}"
+          $bt = [char]96
+          $bodyLines = @(
+            "## MinImage v$ver — VisionOS Ultra-Minimal Focus (Pure Rust DX12)"
+            ''
+            '### Điểm nổi bật (Tiếng Việt)'
+            $notesVi
+            ''
+            '### Highlights (English)'
+            $notesEn
+            ''
+            '---'
+            '### Tải xuống (Windows 10/11 x64)'
+            "- **${bt}MinImage_${ver}_x64-setup.exe${bt}** — Bộ cài đặt 1 tệp thuần Rust (Aero Prism LZMA2 SFX + SHA-256, hỗ trợ tự động cập nhật không UAC)"
+            "- **${bt}latest.json${bt}** — Manifest tự động cập nhật tích hợp SHA-256"
+          )
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "dist-installer\RELEASE_NOTES.md"), ($bodyLines -join "`n") + "`n", $utf8NoBom)
 
       - name: Publish GitHub Release with Installer & latest.json
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: "MinImage ${{ steps.meta.outputs.tag }}"
-          generate_release_notes: true
+          name: "MinImage ${{ steps.meta.outputs.tag }} — VisionOS Ultra-Minimal Focus"
+          body_path: dist-installer/RELEASE_NOTES.md
           files: |
             dist-installer/MinImage_*_x64-setup.exe
             dist-installer/latest.json

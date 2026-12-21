@@ -496,7 +496,7 @@ fn view_general_tab(app: &MinImageApp) -> Element<'_, Message> {
         .push(
             row![
                 text(format!(
-                    "MinImage v{} · Aero Prism Native DX12",
+                    "MinImage v{} · Crafted by MinStudio · VisionOS DX12",
                     env!("CARGO_PKG_VERSION")
                 ))
                 .size(11.5)
@@ -619,12 +619,133 @@ fn view_general_tab(app: &MinImageApp) -> Element<'_, Message> {
     .padding(14)
     .style(theme::inner_glass_card);
 
+    let mut mode_row = row![].spacing(6).align_y(Alignment::Center);
+    for mode in minstudio_ui::ThemeMode::ALL {
+        let active = app.theme_mode == mode;
+        mode_row = mode_row.push(
+            button(
+                text(mode.short_label())
+                    .size(11.5)
+                    .font(theme::mono_medium())
+                    .color(if active { Color::WHITE } else { theme::TEXT_SECONDARY }),
+            )
+            .padding([6, 10])
+            .style(theme::glass_chip_button(active))
+            .on_press(Message::SetThemeMode(mode)),
+        );
+    }
+
+    let mut preset_row = row![].spacing(8).align_y(Alignment::Center);
+    for (preset, label) in [
+        (
+            minstudio_ui::GlassSettings::clear(),
+            lang.t("Siêu trong (Ultra Clear)", "Ultra Clear"),
+        ),
+        (
+            minstudio_ui::GlassSettings::balanced(),
+            lang.t("Cân bằng (Balanced)", "Balanced"),
+        ),
+        (
+            minstudio_ui::GlassSettings::frosted(),
+            lang.t("Kính mờ sâu (Deep Frosted)", "Deep Frosted"),
+        ),
+    ] {
+        let active = app.glass.blur_mode == preset.blur_mode
+            && (app.glass.backdrop_frost - preset.backdrop_frost).abs() < 0.03;
+        preset_row = preset_row.push(
+            button(
+                text(label)
+                    .size(11.5)
+                    .font(theme::ui_semibold())
+                    .color(if active { Color::WHITE } else { theme::TEXT_SECONDARY }),
+            )
+            .padding([6, 11])
+            .style(theme::glass_chip_button(active))
+            .on_press(Message::ApplyGlassSettings(preset)),
+        );
+    }
+
+    let is_clear = matches!(app.glass.blur_mode, minstudio_ui::BackdropBlurMode::ClearGlass);
+    let glass_card = container(
+        column![
+            text(lang.t(
+                "GIAO DIỆN VISIONOS & KÍNH MỜ XUYÊN THẤU",
+                "VISIONOS FLOATING DOCK & SEE-THROUGH GLASS"
+            ))
+            .size(10.0)
+            .font(theme::mono_medium())
+            .color(theme::TEXT_MUTED),
+            mode_row,
+            preset_row,
+            row![
+                text(lang.t("Độ mờ nền xuyên thấu", "Backdrop Frost"))
+                    .size(12.0)
+                    .color(Color::WHITE),
+                Space::new().width(Length::Fill),
+                text(format!("{}%", (app.glass.backdrop_frost * 100.0).round() as u32))
+                    .size(11.5)
+                    .font(theme::mono_medium())
+                    .color(theme::SKY_ACCENT),
+            ]
+            .align_y(Alignment::Center),
+            slider(0.0_f32..=1.0_f32, app.glass.backdrop_frost, Message::SetBackdropFrost)
+                .step(0.01_f32)
+                .style(theme::aero_slider),
+            row![
+                text(lang.t("Độ mờ menu mở rộng", "Expanded Menu Frost"))
+                    .size(12.0)
+                    .color(Color::WHITE),
+                Space::new().width(Length::Fill),
+                text(format!(
+                    "{}%",
+                    (app.glass.menu_expanded_frost * 100.0).round() as u32
+                ))
+                .size(11.5)
+                .font(theme::mono_medium())
+                .color(theme::EMERALD_BRIGHT),
+            ]
+            .align_y(Alignment::Center),
+            slider(0.65_f32..=0.98_f32, app.glass.menu_expanded_frost, Message::SetMenuFrost)
+                .step(0.01_f32)
+                .style(theme::aero_slider),
+            row![
+                button(
+                    text("Win11 Acrylic Blur")
+                        .size(11.5)
+                        .font(theme::ui_semibold())
+                        .color(if !is_clear { Color::WHITE } else { theme::TEXT_SECONDARY }),
+                )
+                .padding([6, 12])
+                .style(theme::glass_chip_button(!is_clear))
+                .on_press(Message::SetBackdropBlurMode(
+                    minstudio_ui::BackdropBlurMode::Win11Acrylic,
+                )),
+                button(
+                    text("ClearGlass (0-Blur)")
+                        .size(11.5)
+                        .font(theme::ui_semibold())
+                        .color(if is_clear { Color::WHITE } else { theme::TEXT_SECONDARY }),
+                )
+                .padding([6, 12])
+                .style(theme::glass_chip_button(is_clear))
+                .on_press(Message::SetBackdropBlurMode(
+                    minstudio_ui::BackdropBlurMode::ClearGlass,
+                )),
+            ]
+            .spacing(8),
+        ]
+        .spacing(9),
+    )
+    .width(Length::Fill)
+    .padding(14)
+    .style(theme::inner_glass_card);
+
     let card = container(inner_col)
         .width(Length::Fill)
         .padding(16)
         .style(theme::inner_glass_card);
 
-    column![update_card, card].spacing(12).into()
+    column![glass_card, update_card, card].spacing(12).into()
 }
 
 // ── Offline AI Model Manager Modal ──────────────────────────────────────────

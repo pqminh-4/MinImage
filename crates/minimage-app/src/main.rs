@@ -16,7 +16,7 @@ mod tests;
 use std::path::PathBuf;
 
 use iced::window;
-use iced::{Size, Theme};
+use iced::Size;
 use minimage_core::platform::single_instance::PipeCommand;
 use parking_lot::Mutex;
 
@@ -190,19 +190,25 @@ fn main() -> iced::Result {
         min_size: Some(Size::new(760.0, 520.0)),
         position: window::Position::Centered,
         decorations: false,
-        transparent: false,
+        transparent: true,
         resizable: true,
         exit_on_close_request: false,
         platform_specific,
         ..Default::default()
     };
 
-    iced::application(app::boot, app::update, app::view)
+    let mut app_builder = iced::application(app::boot, app::update, app::view)
         .title(app::title)
         .subscription(app::subscription)
-        .theme(Theme::Dark)
+        .theme(app::theme)
+        .style(app::style)
         .default_font(theme::FONT_UI)
         .antialiasing(true)
-        .window(win_settings)
-        .run()
+        .window(win_settings);
+
+    for font_bytes in minstudio_ui::fonts::ALL_FONT_BYTES {
+        app_builder = app_builder.font(*font_bytes);
+    }
+
+    app_builder.run()
 }
