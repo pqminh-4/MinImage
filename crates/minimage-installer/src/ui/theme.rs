@@ -1,17 +1,18 @@
+use iced::gradient::Linear;
 use iced::widget::{button, checkbox, container};
-use iced::{Background, Border, Color, Font, Shadow, Theme, Vector};
+use iced::{Background, Border, Color, Font, Radians, Shadow, Theme, Vector};
 
-pub const TEXT_PRIMARY: Color = Color::from_rgba(0.97, 0.985, 1.0, 0.96);
-pub const TEXT_SECONDARY: Color = Color::from_rgba(0.84, 0.89, 0.95, 0.78);
-pub const TEXT_MUTED: Color = Color::from_rgba(0.72, 0.79, 0.88, 0.56);
-pub const TEXT_DARK: Color = Color::from_rgb(0.06, 0.08, 0.13);
+pub const TEXT_PRIMARY: Color = Color::from_rgb8(0xF3, 0xF2, 0xF5);
+pub const TEXT_SECONDARY: Color = Color::from_rgb8(0xAC, 0xA9, 0xB5);
+pub const TEXT_MUTED: Color = Color::from_rgb8(0x7B, 0x78, 0x85);
+pub const TEXT_DARK: Color = Color::from_rgb8(0x14, 0x13, 0x17);
 
-pub const EMERALD_BRIGHT: Color = Color::from_rgb(0.42, 0.92, 0.72);
-pub const SKY_ACCENT: Color = Color::from_rgb(0.48, 0.78, 1.0);
-pub const ROSE_DANGER: Color = Color::from_rgb(0.98, 0.44, 0.52);
+pub const EMERALD_BRIGHT: Color = Color::from_rgb8(0x4A, 0xD1, 0x95);
+pub const SKY_ACCENT: Color = Color::from_rgb8(0xB6, 0x9C, 0xF8);
+pub const ROSE_DANGER: Color = Color::from_rgb8(0xF0, 0x6A, 0x7B);
 
-pub const FONT_UI: Font = Font::with_name("Segoe UI");
-pub const FONT_MONO: Font = Font::with_name("Consolas");
+pub const FONT_UI: Font = Font::with_name("Inter");
+pub const FONT_MONO: Font = Font::with_name("JetBrains Mono");
 
 pub fn ui_semibold() -> Font {
     Font {
@@ -27,20 +28,28 @@ pub fn mono_medium() -> Font {
     }
 }
 
-/// Primary VisionOS frosted crystal card floating over the alpine twilight canvas.
+fn satin_vertical(top: Color, bottom: Color) -> Background {
+    Background::Gradient(iced::Gradient::Linear(
+        Linear::new(Radians(std::f32::consts::PI))
+            .add_stop(0.0, top)
+            .add_stop(1.0, bottom),
+    ))
+}
+
+/// Primary frosted studio card over the Plum Slate + Warm Silver backdrop.
 pub fn vision_card(_theme: &Theme) -> container::Style {
     container::Style {
         text_color: Some(TEXT_PRIMARY),
-        background: Some(Background::Color(Color::from_rgba(0.095, 0.135, 0.205, 0.66))),
+        background: Some(Background::Color(Color::from_rgba(0.11, 0.11, 0.135, 0.88))),
         border: Border {
-            color: Color::from_rgba(0.84, 0.91, 1.0, 0.28),
-            width: 1.15,
-            radius: 24.0.into(),
+            color: Color::from_rgba(1.0, 1.0, 1.0, 0.13),
+            width: 1.0,
+            radius: 18.0.into(),
         },
         shadow: Shadow {
-            color: Color::from_rgba(0.0, 0.02, 0.06, 0.52),
-            offset: Vector::new(0.0, 14.0),
-            blur_radius: 36.0,
+            color: Color::from_rgba(0.0, 0.0, 0.0, 0.42),
+            offset: Vector::new(0.0, 12.0),
+            blur_radius: 28.0,
         },
         snap: false,
     }
@@ -50,11 +59,11 @@ pub fn vision_card(_theme: &Theme) -> container::Style {
 pub fn inner_glass_card(_theme: &Theme) -> container::Style {
     container::Style {
         text_color: Some(TEXT_PRIMARY),
-        background: Some(Background::Color(Color::from_rgba(1.0, 1.0, 1.0, 0.065))),
+        background: Some(Background::Color(Color::from_rgba(1.0, 1.0, 1.0, 0.045))),
         border: Border {
-            color: Color::from_rgba(1.0, 1.0, 1.0, 0.14),
+            color: Color::from_rgba(1.0, 1.0, 1.0, 0.095),
             width: 1.0,
-            radius: 14.0.into(),
+            radius: 12.0.into(),
         },
         shadow: Shadow::default(),
         snap: false,
@@ -63,7 +72,7 @@ pub fn inner_glass_card(_theme: &Theme) -> container::Style {
 
 pub fn card_hairline(_theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(Background::Color(Color::from_rgba(1.0, 1.0, 1.0, 0.12))),
+        background: Some(Background::Color(Color::from_rgba(1.0, 1.0, 1.0, 0.095))),
         ..Default::default()
     }
 }
@@ -88,39 +97,47 @@ pub fn check_halo_circle(bg: Color, border_c: Color) -> impl Fn(&Theme) -> conta
         background: Some(Background::Color(bg)),
         border: Border {
             color: border_c,
-            width: 1.5,
+            width: 1.4,
             radius: 999.0.into(),
         },
-        shadow: Shadow {
-            color: border_c.scale_alpha(0.45),
-            offset: Vector::ZERO,
-            blur_radius: 18.0,
-        },
+        shadow: Shadow::default(),
         snap: false,
     }
 }
 
-/// Signature Aero Prism solid luminous white CTA pill.
+/// Tactile macOS Sequoia Warm-Silver Satin CTA (zero neon bloom).
 pub fn luminous_white_cta(_theme: &Theme, status: button::Status) -> button::Style {
-    let (bg, blur) = match status {
-        button::Status::Hovered => (Color::WHITE, 22.0),
-        button::Status::Pressed => (Color::from_rgba(0.90, 0.93, 0.97, 0.96), 10.0),
-        button::Status::Disabled => (Color::from_rgba(1.0, 1.0, 1.0, 0.42), 0.0),
-        button::Status::Active => (Color::from_rgba(0.98, 0.99, 1.0, 0.96), 16.0),
+    let (top, bottom, border_c) = match status {
+        button::Status::Hovered => (
+            Color::from_rgb8(0xFA, 0xF7, 0xF2),
+            Color::from_rgb8(0xEB, 0xE5, 0xDC),
+            Color::from_rgba(1.0, 1.0, 1.0, 0.72),
+        ),
+        button::Status::Pressed => (
+            Color::from_rgb8(0xE2, 0xDC, 0xD2),
+            Color::from_rgb8(0xD6, 0xCF, 0xC4),
+            Color::from_rgba(1.0, 1.0, 1.0, 0.48),
+        ),
+        button::Status::Disabled => (
+            Color::from_rgba(0.92, 0.90, 0.87, 0.36),
+            Color::from_rgba(0.92, 0.90, 0.87, 0.36),
+            Color::TRANSPARENT,
+        ),
+        button::Status::Active => (
+            Color::from_rgb8(0xF3, 0xEF, 0xE8),
+            Color::from_rgb8(0xE3, 0xDD, 0xD3),
+            Color::from_rgba(1.0, 1.0, 1.0, 0.56),
+        ),
     };
     button::Style {
-        background: Some(Background::Color(bg)),
+        background: Some(satin_vertical(top, bottom)),
         text_color: TEXT_DARK,
         border: Border {
-            color: Color::from_rgba(1.0, 1.0, 1.0, 0.96),
+            color: border_c,
             width: 1.0,
-            radius: 999.0.into(),
+            radius: 10.0.into(),
         },
-        shadow: Shadow {
-            color: Color::from_rgba(1.0, 1.0, 1.0, 0.30),
-            offset: Vector::new(0.0, 2.0),
-            blur_radius: blur,
-        },
+        shadow: Shadow::default(),
         snap: false,
     }
 }
@@ -128,25 +145,25 @@ pub fn luminous_white_cta(_theme: &Theme, status: button::Status) -> button::Sty
 pub fn emerald_glass_pill(_theme: &Theme, status: button::Status) -> button::Style {
     let (bg, border_c) = match status {
         button::Status::Hovered => (
-            Color::from_rgba(0.20, 0.72, 0.52, 0.52),
-            Color::from_rgba(0.54, 0.96, 0.78, 0.72),
+            Color::from_rgba(0.18, 0.62, 0.44, 0.44),
+            Color::from_rgba(0.38, 0.86, 0.64, 0.58),
         ),
         button::Status::Pressed => (
-            Color::from_rgba(0.16, 0.60, 0.44, 0.60),
-            Color::from_rgba(0.54, 0.96, 0.78, 0.55),
+            Color::from_rgba(0.14, 0.52, 0.36, 0.52),
+            Color::from_rgba(0.38, 0.86, 0.64, 0.48),
         ),
         _ => (
-            Color::from_rgba(0.18, 0.66, 0.48, 0.36),
-            Color::from_rgba(0.48, 0.94, 0.74, 0.52),
+            Color::from_rgba(0.16, 0.56, 0.40, 0.30),
+            Color::from_rgba(0.36, 0.84, 0.62, 0.42),
         ),
     };
     button::Style {
         background: Some(Background::Color(bg)),
-        text_color: Color::from_rgb(0.92, 1.0, 0.96),
+        text_color: Color::from_rgb8(0xE6, 0xFB, 0xF1),
         border: Border {
             color: border_c,
             width: 1.0,
-            radius: 999.0.into(),
+            radius: 10.0.into(),
         },
         shadow: Shadow::default(),
         snap: false,
@@ -156,21 +173,25 @@ pub fn emerald_glass_pill(_theme: &Theme, status: button::Status) -> button::Sty
 pub fn glass_chip_button(active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_theme, status| {
         let bg = if active {
-            Color::from_rgba(1.0, 1.0, 1.0, 0.20)
+            SKY_ACCENT.scale_alpha(0.20)
         } else {
             match status {
-                button::Status::Hovered => Color::from_rgba(1.0, 1.0, 1.0, 0.15),
-                button::Status::Pressed => Color::from_rgba(1.0, 1.0, 1.0, 0.22),
-                _ => Color::from_rgba(1.0, 1.0, 1.0, 0.08),
+                button::Status::Hovered => Color::from_rgba(1.0, 1.0, 1.0, 0.11),
+                button::Status::Pressed => Color::from_rgba(1.0, 1.0, 1.0, 0.16),
+                _ => Color::from_rgba(1.0, 1.0, 1.0, 0.06),
             }
         };
         button::Style {
             background: Some(Background::Color(bg)),
             text_color: TEXT_PRIMARY,
             border: Border {
-                color: Color::from_rgba(1.0, 1.0, 1.0, if active { 0.48 } else { 0.18 }),
+                color: if active {
+                    SKY_ACCENT.scale_alpha(0.48)
+                } else {
+                    Color::from_rgba(1.0, 1.0, 1.0, 0.12)
+                },
                 width: 1.0,
-                radius: 999.0.into(),
+                radius: 9.0.into(),
             },
             shadow: Shadow::default(),
             snap: false,
@@ -180,8 +201,8 @@ pub fn glass_chip_button(active: bool) -> impl Fn(&Theme, button::Status) -> but
 
 pub fn ghost_button(_theme: &Theme, status: button::Status) -> button::Style {
     let bg = match status {
-        button::Status::Hovered => Color::from_rgba(1.0, 1.0, 1.0, 0.14),
-        button::Status::Pressed => Color::from_rgba(1.0, 1.0, 1.0, 0.22),
+        button::Status::Hovered => Color::from_rgba(1.0, 1.0, 1.0, 0.10),
+        button::Status::Pressed => Color::from_rgba(1.0, 1.0, 1.0, 0.16),
         _ => Color::TRANSPARENT,
     };
     button::Style {
@@ -198,8 +219,8 @@ pub fn ghost_button(_theme: &Theme, status: button::Status) -> button::Style {
 
 pub fn window_close_button(_theme: &Theme, status: button::Status) -> button::Style {
     let bg = match status {
-        button::Status::Hovered => Color::from_rgba(0.88, 0.22, 0.26, 0.88),
-        button::Status::Pressed => Color::from_rgba(0.74, 0.16, 0.20, 0.94),
+        button::Status::Hovered => Color::from_rgb8(0xDC, 0x26, 0x26),
+        button::Status::Pressed => Color::from_rgb8(0xB9, 0x1C, 0x1C),
         _ => Color::TRANSPARENT,
     };
     button::Style {
@@ -216,23 +237,19 @@ pub fn window_close_button(_theme: &Theme, status: button::Status) -> button::St
 
 pub fn danger_glass_cta(_theme: &Theme, status: button::Status) -> button::Style {
     let bg = match status {
-        button::Status::Hovered => Color::from_rgba(0.92, 0.26, 0.34, 0.82),
-        button::Status::Pressed => Color::from_rgba(0.80, 0.20, 0.28, 0.90),
-        _ => Color::from_rgba(0.88, 0.24, 0.32, 0.62),
+        button::Status::Hovered => Color::from_rgb8(0xDC, 0x26, 0x26),
+        button::Status::Pressed => Color::from_rgb8(0xB9, 0x1C, 0x1C),
+        _ => Color::from_rgba(0.84, 0.24, 0.30, 0.72),
     };
     button::Style {
         background: Some(Background::Color(bg)),
         text_color: Color::WHITE,
         border: Border {
-            color: Color::from_rgba(1.0, 0.56, 0.62, 0.65),
+            color: Color::from_rgba(1.0, 0.56, 0.62, 0.45),
             width: 1.0,
-            radius: 999.0.into(),
+            radius: 10.0.into(),
         },
-        shadow: Shadow {
-            color: Color::from_rgba(0.92, 0.26, 0.34, 0.28),
-            offset: Vector::new(0.0, 2.0),
-            blur_radius: 14.0,
-        },
+        shadow: Shadow::default(),
         snap: false,
     }
 }
@@ -247,18 +264,18 @@ pub fn aero_checkbox(_theme: &Theme, status: checkbox::Status) -> checkbox::Styl
     let hovered = matches!(status, checkbox::Status::Hovered { .. });
     checkbox::Style {
         background: Background::Color(if checked {
-            Color::from_rgba(0.32, 0.66, 1.0, 0.85)
+            Color::from_rgb8(0x7C, 0x3A, 0xED)
         } else if hovered {
-            Color::from_rgba(1.0, 1.0, 1.0, 0.14)
+            Color::from_rgba(1.0, 1.0, 1.0, 0.12)
         } else {
-            Color::from_rgba(1.0, 1.0, 1.0, 0.07)
+            Color::from_rgba(1.0, 1.0, 1.0, 0.06)
         }),
         icon_color: Color::WHITE,
         border: Border {
             color: if checked {
-                Color::from_rgba(0.70, 0.88, 1.0, 0.90)
+                SKY_ACCENT
             } else {
-                Color::from_rgba(1.0, 1.0, 1.0, 0.32)
+                Color::from_rgba(1.0, 1.0, 1.0, 0.26)
             },
             width: 1.0,
             radius: 5.0.into(),

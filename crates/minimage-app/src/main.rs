@@ -16,7 +16,7 @@ mod tests;
 use std::path::PathBuf;
 
 use iced::window;
-use iced::{Size, Theme};
+use iced::Size;
 use minimage_core::platform::single_instance::PipeCommand;
 use parking_lot::Mutex;
 
@@ -84,6 +84,11 @@ fn parse_launch_config() -> (InitialLaunchConfig, bool) {
                 }
                 "--qa-cover" => {
                     cfg.qa_full_bleed = true;
+                    i += 1;
+                    continue;
+                }
+                "--qa-light" => {
+                    cfg.qa_light_mode = true;
                     i += 1;
                     continue;
                 }
@@ -200,7 +205,15 @@ fn main() -> iced::Result {
     iced::application(app::boot, app::update, app::view)
         .title(app::title)
         .subscription(app::subscription)
-        .theme(Theme::Dark)
+        .theme(app::theme)
+        .font(include_bytes!("../../../assets/fonts/Inter-Regular.ttf"))
+        .font(include_bytes!("../../../assets/fonts/Inter-Medium.ttf"))
+        .font(include_bytes!("../../../assets/fonts/Inter-SemiBold.ttf"))
+        .font(include_bytes!("../../../assets/fonts/Inter-Bold.ttf"))
+        .font(include_bytes!("../../../assets/fonts/BeVietnamPro-SemiBold.ttf"))
+        .font(include_bytes!("../../../assets/fonts/BeVietnamPro-Bold.ttf"))
+        .font(include_bytes!("../../../assets/fonts/JetBrainsMono-Regular.ttf"))
+        .font(include_bytes!("../../../assets/fonts/JetBrainsMono-Medium.ttf"))
         .default_font(theme::FONT_UI)
         .antialiasing(true)
         .window(win_settings)

@@ -148,7 +148,7 @@ pub fn pack_installer(
     w.write_all(&compressed_buf).map_err(|e| e.to_string())?;
     setup_hasher.update(&compressed_buf);
     w.write_all(&footer).map_err(|e| e.to_string())?;
-    setup_hasher.update(&footer);
+    setup_hasher.update(footer);
     w.flush().map_err(|e| e.to_string())?;
 
     let final_setup_bytes = payload_offset + payload_len + FOOTER_LEN;

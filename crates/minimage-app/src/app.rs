@@ -48,7 +48,7 @@ use minimage_core::updater::{
 use parking_lot::Mutex;
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use crate::i18n::{format_bytes, AppPrefs};
+use crate::i18n::{format_bytes, AppPrefs, ThemeMode};
 use crate::state::{
     AiCutoutDonePayload, AiSharpenDonePayload, AiSharpenStreamEvent, BackendServices, BatchPreset,
     BatchStreamEvent, CompressionPreviewPayload, DockTool, ExternalSignal, Message, MinImageApp,
@@ -73,12 +73,16 @@ pub struct InitialLaunchConfig {
     pub qa_open_tool: Option<DockTool>,
     pub qa_open_modal: Option<ModalKind>,
     pub qa_full_bleed: bool,
+    pub qa_light_mode: bool,
     pub tray_available: bool,
 }
 
 pub fn boot() -> (MinImageApp, Task<Message>) {
-    let prefs = AppPrefs::load();
+    let mut prefs = AppPrefs::load();
     let launch = INITIAL_LAUNCH.get().cloned().unwrap_or_default();
+    if launch.qa_light_mode {
+        prefs.theme_mode = ThemeMode::Light;
+    }
 
     let frame_cache = Arc::new(Mutex::new(FrameCache::new(prefs.cache_budget_mb)));
     let thumb_cache = ThumbCache::open(&minimage_core::thumb_cache_db_path())
@@ -325,7 +329,15 @@ pub fn title(app: &MinImageApp) -> String {
                 .unwrap_or("Image");
             format!("{name} — MinImage")
         }
-        None => "MinImage — Aero Prism".to_string(),
+        None => "MinImage".to_string(),
+    }
+}
+
+pub fn theme(app: &MinImageApp) -> iced::Theme {
+    if app.is_light_mode() {
+        iced::Theme::Light
+    } else {
+        iced::Theme::Dark
     }
 }
 
@@ -1188,6 +1200,11 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
         }
         Message::ToggleLanguage => {
             app.prefs.lang = app.prefs.lang.toggle();
+            app.prefs.save();
+            Task::none()
+        }
+        Message::ToggleThemeMode => {
+            app.prefs.theme_mode = app.prefs.theme_mode.toggle();
             app.prefs.save();
             Task::none()
         }
@@ -2955,6 +2972,7 @@ pub fn view(app: &MinImageApp) -> Element<'_, Message> {
             glass_regions,
             modal_open: app.modal.is_some(),
             popover_open: app.show_more_popover,
+            is_light: app.is_light_mode(),
             time_sec,
         })
         .width(Length::Fill)

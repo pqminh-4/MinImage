@@ -223,6 +223,7 @@ pub enum Message {
     CloseModal,
     SelectSettingsTab(SettingsTab),
     ToggleLanguage,
+    ToggleThemeMode,
 
     // Non-destructive DX12 Develop
     SetExposure(f32),
@@ -502,6 +503,10 @@ impl MinImageApp {
         self.base_frame.is_some()
     }
 
+    pub fn is_light_mode(&self) -> bool {
+        self.prefs.theme_mode.is_light()
+    }
+
     pub fn layout_metrics(&self) -> AeroLayoutMetrics {
         let win_w = self.win_size.0.max(640.0);
         let win_h = self.win_size.1.max(460.0);
@@ -604,7 +609,7 @@ impl MinImageApp {
         let mut regions = [GlassRegion::default(); 6];
         let has_img = self.has_image();
 
-        // 0: Top-center Dynamic Island (disabled behind modals to avoid redundant 20-tap blur)
+        // 0: Top-center Telemetry Pill (disabled behind modals to avoid redundant 20-tap blur)
         if self.modal.is_none() && (has_img || self.batch_busy || self.ai_busy) {
             regions[0] = GlassRegion {
                 x: (m.win_w - m.island_w) * 0.5,
@@ -612,55 +617,55 @@ impl MinImageApp {
                 w: m.island_w,
                 h: m.island_h,
                 radius: m.island_h * 0.5,
-                tint_alpha: 0.42,
+                tint_alpha: 0.80,
                 active: true,
                 bright: true,
             };
         }
 
-        // 1: Left detached 5-icon Crystal Dock
+        // 1: Left detached 5-icon Studio Tool Rail
         if self.modal.is_none() && (has_img || self.right_panel_open) {
             regions[1] = GlassRegion {
                 x: m.dock_x,
                 y: (m.win_h - m.dock_h) * 0.5,
                 w: m.dock_w,
                 h: m.dock_h,
-                radius: m.dock_w * 0.5,
-                tint_alpha: 0.46,
+                radius: 16.0,
+                tint_alpha: 0.82,
                 active: true,
                 bright: false,
             };
         }
 
-        // 2: Right detached VisionOS Floating Card
+        // 2: Right detached Studio Inspector / Tool Drawer
         if self.right_panel_open && self.modal.is_none() {
             regions[2] = GlassRegion {
                 x: m.win_w - m.right_margin - m.right_w,
                 y: (m.win_h - m.right_h) * 0.5,
                 w: m.right_w,
                 h: m.right_h,
-                radius: 24.0,
-                tint_alpha: 0.44,
+                radius: 18.0,
+                tint_alpha: 0.84,
                 active: true,
                 bright: true,
             };
         }
 
-        // 3: Bottom detached curved Glass Capsule
+        // 3: Bottom detached Control Bar
         if self.modal.is_none() && has_img {
             regions[3] = GlassRegion {
                 x: (m.win_w - m.capsule_w) * 0.5,
                 y: m.win_h - m.capsule_bottom - m.capsule_h,
                 w: m.capsule_w,
                 h: m.capsule_h,
-                radius: m.capsule_h * 0.5,
-                tint_alpha: 0.46,
+                radius: 14.0,
+                tint_alpha: 0.84,
                 active: true,
                 bright: false,
             };
         }
 
-        // 4: Collapsible Filmstrip glass strip
+        // 4: Collapsible Filmstrip tray
         if has_img && self.show_filmstrip && !self.folder_entries.is_empty() && self.modal.is_none()
         {
             regions[4] = GlassRegion {
@@ -668,8 +673,8 @@ impl MinImageApp {
                 y: m.win_h - m.strip_bottom - m.strip_h,
                 w: m.strip_w,
                 h: m.strip_h,
-                radius: 20.0,
-                tint_alpha: 0.50,
+                radius: 16.0,
+                tint_alpha: 0.84,
                 active: true,
                 bright: false,
             };
@@ -682,8 +687,8 @@ impl MinImageApp {
                 y: (m.win_h - m.center_h) * 0.5,
                 w: m.center_w,
                 h: m.center_h,
-                radius: 24.0,
-                tint_alpha: 0.78,
+                radius: 18.0,
+                tint_alpha: 0.90,
                 active: true,
                 bright: true,
             };
@@ -693,8 +698,8 @@ impl MinImageApp {
                 y: (m.win_h - m.center_h) * 0.5,
                 w: m.center_w,
                 h: m.center_h,
-                radius: 26.0,
-                tint_alpha: 0.44,
+                radius: 18.0,
+                tint_alpha: 0.84,
                 active: true,
                 bright: true,
             };

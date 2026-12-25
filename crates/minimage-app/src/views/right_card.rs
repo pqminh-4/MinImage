@@ -62,6 +62,7 @@ pub fn view_right_card(app: &MinImageApp) -> Option<Element<'_, Message>> {
 
 fn view_ai_cutout_card(app: &MinImageApp) -> Element<'_, Message> {
     let lang = app.prefs.lang;
+    let p = theme::palette(app.is_light_mode());
     let has_img = app.has_image();
 
     let installed_bg: Vec<_> = app
@@ -71,21 +72,21 @@ fn view_ai_cutout_card(app: &MinImageApp) -> Element<'_, Message> {
         .collect();
 
     let header = row![
-        icons::icon(icons::SPARKLES, 18.0, Color::WHITE),
+        icons::icon(icons::SPARKLES, 18.0, p.plum),
         text(lang.t("Studio AI Offline", "Offline AI Studio"))
             .size(16)
             .font(theme::ui_semibold())
-            .color(Color::WHITE),
+            .color(p.text_primary),
         Space::new().width(Length::Fill),
         button(
             text(lang.t("Mô hình", "Models"))
                 .size(11)
-                .color(theme::TEXT_SECONDARY)
+                .color(p.text_secondary)
         )
         .padding([4, 9])
         .style(theme::glass_chip_button(false))
         .on_press(Message::OpenModal(ModalKind::AiModels)),
-        button(icons::icon(icons::WIN_CLOSE, 12.0, theme::TEXT_SECONDARY))
+        button(icons::icon(icons::WIN_CLOSE, 12.0, p.text_secondary))
             .padding([5, 6])
             .style(theme::ghost_button(false))
             .on_press(Message::ToggleRightPanel),
@@ -110,7 +111,7 @@ fn view_ai_cutout_card(app: &MinImageApp) -> Element<'_, Message> {
             .on_press(Message::SetBackdropMode(mode)),
             text(label)
                 .size(10)
-                .color(if active { Color::WHITE } else { theme::TEXT_SECONDARY }),
+                .color(if active { p.text_primary } else { p.text_secondary }),
         ]
         .spacing(4)
         .align_x(Alignment::Center)
@@ -130,7 +131,7 @@ fn view_ai_cutout_card(app: &MinImageApp) -> Element<'_, Message> {
     .align_y(Alignment::Center);
 
     // Optical sliders matching Demo 3 ("Hair Edge", "Edge Shift", "Bokeh Depth", "Color Decontam")
-    let hair_slider = labeled_slider(
+    let hair_slider = labeled_slider(p, 
         lang.t("Mịn viền tóc", "Hair Edge"),
         format!("{:.0}%", app.matte_opts.edge_feather * 100.0),
         0.0..=1.0,
@@ -139,7 +140,7 @@ fn view_ai_cutout_card(app: &MinImageApp) -> Element<'_, Message> {
         Message::SetMatteFeather,
     );
 
-    let shift_slider = labeled_slider(
+    let shift_slider = labeled_slider(p, 
         lang.t("Dịch biên viền", "Edge Shift"),
         format!("{:+.0}%", app.matte_opts.edge_shift * 100.0),
         -0.4..=0.4,
@@ -148,7 +149,7 @@ fn view_ai_cutout_card(app: &MinImageApp) -> Element<'_, Message> {
         Message::SetMatteEdgeShift,
     );
 
-    let bokeh_slider = labeled_slider(
+    let bokeh_slider = labeled_slider(p, 
         lang.t("Độ mờ Bokeh", "Bokeh Depth"),
         format!("{:.0} px", app.matte_opts.bokeh_radius),
         2.0..=24.0,
@@ -157,7 +158,7 @@ fn view_ai_cutout_card(app: &MinImageApp) -> Element<'_, Message> {
         Message::SetMatteBokeh,
     );
 
-    let decontam_slider = labeled_slider(
+    let decontam_slider = labeled_slider(p, 
         lang.t("Khử viền màu", "Color Decontam"),
         format!("{:.0}%", app.matte_opts.decontaminate * 100.0),
         0.0..=1.0,
@@ -192,16 +193,16 @@ fn view_ai_cutout_card(app: &MinImageApp) -> Element<'_, Message> {
         row![
             text(lang.t("Đang tách nền bằng ONNX...", "Running ONNX cutout..."))
                 .size(11.5)
-                .color(theme::SKY_ACCENT),
+                .color(p.sapphire),
             Space::new().width(Length::Fill),
         ]
     } else if installed_bg.is_empty() {
         row![button(
             row![
-                icons::icon(icons::DOWNLOAD, 13.5, theme::TEXT_PRIMARY),
+                icons::icon(icons::DOWNLOAD, 13.5, p.text_primary),
                 text(lang.t("Tải Model Tách Nền (4.6 MB)", "Download Cutout Model (4.6 MB)"))
                     .size(11.5)
-                    .color(theme::TEXT_PRIMARY),
+                    .color(p.text_primary),
             ]
             .spacing(6)
             .align_y(Alignment::Center)
@@ -213,11 +214,11 @@ fn view_ai_cutout_card(app: &MinImageApp) -> Element<'_, Message> {
     } else {
         let mut r = row![button(
             row![
-                icons::icon(icons::SPARKLES, 14.0, Color::WHITE),
+                icons::icon(icons::SPARKLES, 14.0, p.plum),
                 text(lang.t("Tách nền AI Offline", "Run Offline Cutout"))
                     .size(12)
                     .font(theme::ui_semibold())
-                    .color(Color::WHITE),
+                    .color(p.text_primary),
             ]
             .spacing(6)
             .align_y(Alignment::Center)
@@ -246,7 +247,7 @@ fn view_ai_cutout_card(app: &MinImageApp) -> Element<'_, Message> {
         ))
         .size(10.5)
         .font(theme::mono_medium())
-        .color(theme::TEXT_MUTED)
+        .color(p.text_muted)
         .into()
     } else {
         Space::new().height(0).into()
@@ -256,7 +257,7 @@ fn view_ai_cutout_card(app: &MinImageApp) -> Element<'_, Message> {
         text(lang.t("Phông nền", "Backdrop"))
             .size(12)
             .font(theme::ui_semibold())
-            .color(theme::TEXT_SECONDARY),
+            .color(p.text_secondary),
         backdrop_row,
     ]
     .spacing(9)
@@ -278,7 +279,7 @@ fn view_ai_cutout_card(app: &MinImageApp) -> Element<'_, Message> {
         let mut sw_row = row![
             text(lang.t("Màu nền:", "Color:"))
                 .size(11)
-                .color(theme::TEXT_MUTED),
+                .color(p.text_muted),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
@@ -317,7 +318,7 @@ fn view_ai_cutout_card(app: &MinImageApp) -> Element<'_, Message> {
             text(save_label)
                 .size(13)
                 .font(theme::ui_semibold())
-                .color(theme::TEXT_DARK),
+                .color(p.text_on_cta),
         )
         .width(Length::Fill)
         .align_x(Alignment::Center),
@@ -342,6 +343,7 @@ fn view_ai_cutout_card(app: &MinImageApp) -> Element<'_, Message> {
 
 fn view_ai_sharpen_card(app: &MinImageApp) -> Element<'_, Message> {
     let lang = app.prefs.lang;
+    let p = theme::palette(app.is_light_mode());
     let has_img = app.has_image();
 
     let sr_installed = app
@@ -350,13 +352,13 @@ fn view_ai_sharpen_card(app: &MinImageApp) -> Element<'_, Message> {
         .any(|m| m.task == AiTaskKind::SharpenSr && m.installed);
 
     let header = row![
-        icons::icon(icons::PRISM_SHARPEN, 18.0, Color::WHITE),
+        icons::icon(icons::PRISM_SHARPEN, 18.0, p.sapphire),
         text(lang.t("AI Làm Nét & Upscale", "AI Sharpen & Upscale"))
             .size(15.5)
             .font(theme::ui_semibold())
-            .color(Color::WHITE),
+            .color(p.text_primary),
         Space::new().width(Length::Fill),
-        button(icons::icon(icons::WIN_CLOSE, 12.0, theme::TEXT_SECONDARY))
+        button(icons::icon(icons::WIN_CLOSE, 12.0, p.text_secondary))
             .padding([5, 6])
             .style(theme::ghost_button(false))
             .on_press(Message::ToggleRightPanel),
@@ -375,7 +377,7 @@ fn view_ai_sharpen_card(app: &MinImageApp) -> Element<'_, Message> {
     ]
     .spacing(8);
 
-    let strength_slider = labeled_slider(
+    let strength_slider = labeled_slider(p, 
         lang.t("Cường độ nét", "Sharpen Strength"),
         format!("{:.0}%", app.sharpen_strength.clamp(0.1, 1.0) * 100.0),
         0.1..=1.0,
@@ -401,7 +403,7 @@ fn view_ai_sharpen_card(app: &MinImageApp) -> Element<'_, Message> {
         };
         container(
             column![
-                text(label).size(11.5).font(theme::mono_medium()).color(theme::SKY_ACCENT),
+                text(label).size(11.5).font(theme::mono_medium()).color(p.sapphire),
                 button(text(lang.t("Hủy tác vụ", "Cancel Job")).size(11.5))
                     .padding([6, 12])
                     .style(theme::danger_glass_button)
@@ -420,7 +422,7 @@ fn view_ai_sharpen_card(app: &MinImageApp) -> Element<'_, Message> {
                 container(
                     text(err.clone())
                         .size(10.5)
-                        .color(theme::AMBER_WARN),
+                        .color(p.amber),
                 )
                 .width(Length::Fill)
                 .padding([8, 10])
@@ -432,11 +434,11 @@ fn view_ai_sharpen_card(app: &MinImageApp) -> Element<'_, Message> {
                 button(
                     container(
                         row![
-                            icons::icon(icons::SPARKLES, 14.0, Color::WHITE),
+                            icons::icon(icons::SPARKLES, 14.0, p.plum),
                             text(lang.t("Chạy Real-ESRGAN AI Offline", "Run Real-ESRGAN Offline AI"))
                                 .size(12.5)
                                 .font(theme::ui_semibold())
-                                .color(Color::WHITE),
+                                .color(p.text_primary),
                         ]
                         .spacing(7)
                         .align_y(Alignment::Center),
@@ -454,10 +456,10 @@ fn view_ai_sharpen_card(app: &MinImageApp) -> Element<'_, Message> {
                 button(
                     container(
                         row![
-                            icons::icon(icons::DOWNLOAD, 14.0, theme::TEXT_PRIMARY),
+                            icons::icon(icons::DOWNLOAD, 14.0, p.text_primary),
                             text(lang.t("Tải Real-ESRGAN x4v3 (4.8 MB)", "Download Real-ESRGAN (4.8 MB)"))
                                 .size(12)
-                                .color(theme::TEXT_PRIMARY),
+                                .color(p.text_primary),
                         ]
                         .spacing(7)
                         .align_y(Alignment::Center),
@@ -509,7 +511,7 @@ fn view_ai_sharpen_card(app: &MinImageApp) -> Element<'_, Message> {
             text(save_label)
                 .size(13)
                 .font(theme::ui_semibold())
-                .color(theme::TEXT_DARK),
+                .color(p.text_on_cta),
         )
         .width(Length::Fill)
         .align_x(Alignment::Center),
@@ -525,7 +527,7 @@ fn view_ai_sharpen_card(app: &MinImageApp) -> Element<'_, Message> {
             "Overlap-tiled neural inference preventing VRAM OOM on high-resolution photos."
         ))
         .size(11.5)
-        .color(theme::TEXT_SECONDARY),
+        .color(p.text_secondary),
         mode_row,
         strength_slider,
         progress_block,
@@ -553,15 +555,16 @@ fn view_ai_sharpen_card(app: &MinImageApp) -> Element<'_, Message> {
 
 fn view_inspector_develop_card(app: &MinImageApp) -> Element<'_, Message> {
     let lang = app.prefs.lang;
+    let p = theme::palette(app.is_light_mode());
 
     let header = row![
-        icons::icon(icons::SLIDERS, 16.0, Color::WHITE),
+        icons::icon(icons::SLIDERS, 16.0, p.amber),
         text(lang.t("Thông số & Chỉnh sáng DX12", "Inspector & DX12 Develop"))
             .size(14.5)
             .font(theme::ui_semibold())
-            .color(Color::WHITE),
+            .color(p.text_primary),
         Space::new().width(Length::Fill),
-        button(icons::icon(icons::WIN_CLOSE, 12.0, theme::TEXT_SECONDARY))
+        button(icons::icon(icons::WIN_CLOSE, 12.0, p.text_secondary))
             .padding([5, 6])
             .style(theme::ghost_button(false))
             .on_press(Message::ToggleRightPanel),
@@ -584,7 +587,7 @@ fn view_inspector_develop_card(app: &MinImageApp) -> Element<'_, Message> {
                     "Open any image to inspect Histogram, EXIF metadata, and real-time DX12 Develop."
                 ))
                 .size(12)
-                .color(theme::TEXT_SECONDARY),
+                .color(p.text_secondary),
             )
             .width(Length::Fill)
             .padding(14)
@@ -601,7 +604,7 @@ fn view_inspector_develop_card(app: &MinImageApp) -> Element<'_, Message> {
                         text(lang.t("BIỂU ĐỒ SÁNG", "HISTOGRAM"))
                             .size(10)
                             .font(theme::mono_medium())
-                            .color(theme::TEXT_MUTED),
+                            .color(p.text_muted),
                         Space::new().width(Length::Fill),
                         button(
                             text(if app.clipping_warn {
@@ -630,17 +633,17 @@ fn view_inspector_develop_card(app: &MinImageApp) -> Element<'_, Message> {
                         text(format!("{} {:.1}%", lang.t("Tối", "Shd"), hist.shadow_clip_pct))
                             .size(10)
                             .font(theme::mono_medium())
-                            .color(theme::SKY_ACCENT),
+                            .color(p.sapphire),
                         Space::new().width(Length::Fill),
                         text(format!("{} · {:.1} ms", hist.backend, hist.compute_ms))
                             .size(10)
                             .font(theme::mono_medium())
-                            .color(theme::TEXT_MUTED),
+                            .color(p.text_muted),
                         Space::new().width(Length::Fill),
                         text(format!("{} {:.1}%", lang.t("Sáng", "Hi"), hist.highlight_clip_pct))
                             .size(10)
                             .font(theme::mono_medium())
-                            .color(theme::ROSE_DANGER),
+                            .color(p.rose),
                     ]
                 ]
                 .spacing(6),
@@ -653,19 +656,19 @@ fn view_inspector_develop_card(app: &MinImageApp) -> Element<'_, Message> {
     // Optical & File Telemetry
     if let Some((_, frame)) = &app.base_frame {
         let mut meta_col = column![
-            kv_row(
+            kv_row(p, 
                 lang.t("Kích thước", "Resolution"),
                 format!("{} × {}", frame.width, frame.height)
             ),
-            kv_row(
+            kv_row(p, 
                 lang.t("Định dạng", "Format"),
                 format!("{} · {} bit", frame.format.display_label(), frame.bit_depth)
             ),
-            kv_row(
+            kv_row(p, 
                 lang.t("Dung lượng", "File Size"),
                 format_bytes(frame.file_size)
             ),
-            kv_row(
+            kv_row(p, 
                 lang.t("Giải mã", "Decoder"),
                 format!("{} ({:.1} ms)", frame.decoder_name, frame.decode_ms)
             ),
@@ -674,10 +677,10 @@ fn view_inspector_develop_card(app: &MinImageApp) -> Element<'_, Message> {
 
         if let Some(md) = &app.metadata {
             if let Some(cam) = &md.camera_model {
-                meta_col = meta_col.push(kv_row(lang.t("Máy ảnh", "Camera"), cam.clone()));
+                meta_col = meta_col.push(kv_row(p, lang.t("Máy ảnh", "Camera"), cam.clone()));
             }
             if let Some(lens) = &md.lens_model {
-                meta_col = meta_col.push(kv_row(lang.t("Ống kính", "Lens"), lens.clone()));
+                meta_col = meta_col.push(kv_row(p, lang.t("Ống kính", "Lens"), lens.clone()));
             }
             let exp_parts: Vec<String> = [
                 md.focal_length.clone(),
@@ -695,7 +698,7 @@ fn view_inspector_develop_card(app: &MinImageApp) -> Element<'_, Message> {
             .flatten()
             .collect();
             if !exp_parts.is_empty() {
-                meta_col = meta_col.push(kv_row(
+                meta_col = meta_col.push(kv_row(p, 
                     lang.t("Thông số", "Exposure"),
                     exp_parts.join(" · "),
                 ));
@@ -716,7 +719,7 @@ fn view_inspector_develop_card(app: &MinImageApp) -> Element<'_, Message> {
             text(lang.t("CHỈNH SÁNG GPU (120 FPS)", "REAL-TIME DX12 DEVELOP"))
                 .size(10)
                 .font(theme::mono_medium())
-                .color(theme::TEXT_MUTED),
+                .color(p.text_muted),
             Space::new().width(Length::Fill),
             if app.is_develop_modified() {
                 Element::from(
@@ -730,15 +733,15 @@ fn view_inspector_develop_card(app: &MinImageApp) -> Element<'_, Message> {
             }
         ]
         .align_y(Alignment::Center),
-        labeled_slider(lang.t("Phơi sáng", "Exposure"), format!("{:+.2} EV", app.develop.exposure), -2.5..=2.5, app.develop.exposure, 0.05, Message::SetExposure),
-        labeled_slider(lang.t("Tương phản", "Contrast"), format!("{:+.0}", app.develop.contrast * 100.0), -1.0..=1.0, app.develop.contrast, 0.02, Message::SetContrast),
-        labeled_slider(lang.t("Vùng sáng", "Highlights"), format!("{:+.0}", app.develop.highlights * 100.0), -1.0..=1.0, app.develop.highlights, 0.02, Message::SetHighlights),
-        labeled_slider(lang.t("Vùng tối", "Shadows"), format!("{:+.0}", app.develop.shadows * 100.0), -1.0..=1.0, app.develop.shadows, 0.02, Message::SetShadows),
-        labeled_slider(lang.t("Nhiệt độ màu", "Temperature"), format!("{:+.0}", app.develop.temperature * 100.0), -1.0..=1.0, app.develop.temperature, 0.02, Message::SetTemperature),
-        labeled_slider(lang.t("Sắc thái", "Tint"), format!("{:+.0}", app.develop.tint * 100.0), -1.0..=1.0, app.develop.tint, 0.02, Message::SetTint),
-        labeled_slider(lang.t("Độ bão hòa", "Saturation"), format!("{:+.0}", app.develop.saturation * 100.0), -1.0..=1.0, app.develop.saturation, 0.02, Message::SetSaturation),
-        labeled_slider(lang.t("Độ tươi", "Vibrance"), format!("{:+.0}", app.develop.vibrance * 100.0), -1.0..=1.0, app.develop.vibrance, 0.02, Message::SetVibrance),
-        labeled_slider(lang.t("Tối góc", "Vignette"), format!("{:.0}%", app.develop.vignette * 100.0), 0.0..=1.0, app.develop.vignette, 0.02, Message::SetVignette),
+        labeled_slider(p, lang.t("Phơi sáng", "Exposure"), format!("{:+.2} EV", app.develop.exposure), -2.5..=2.5, app.develop.exposure, 0.05, Message::SetExposure),
+        labeled_slider(p, lang.t("Tương phản", "Contrast"), format!("{:+.0}", app.develop.contrast * 100.0), -1.0..=1.0, app.develop.contrast, 0.02, Message::SetContrast),
+        labeled_slider(p, lang.t("Vùng sáng", "Highlights"), format!("{:+.0}", app.develop.highlights * 100.0), -1.0..=1.0, app.develop.highlights, 0.02, Message::SetHighlights),
+        labeled_slider(p, lang.t("Vùng tối", "Shadows"), format!("{:+.0}", app.develop.shadows * 100.0), -1.0..=1.0, app.develop.shadows, 0.02, Message::SetShadows),
+        labeled_slider(p, lang.t("Nhiệt độ màu", "Temperature"), format!("{:+.0}", app.develop.temperature * 100.0), -1.0..=1.0, app.develop.temperature, 0.02, Message::SetTemperature),
+        labeled_slider(p, lang.t("Sắc thái", "Tint"), format!("{:+.0}", app.develop.tint * 100.0), -1.0..=1.0, app.develop.tint, 0.02, Message::SetTint),
+        labeled_slider(p, lang.t("Độ bão hòa", "Saturation"), format!("{:+.0}", app.develop.saturation * 100.0), -1.0..=1.0, app.develop.saturation, 0.02, Message::SetSaturation),
+        labeled_slider(p, lang.t("Độ tươi", "Vibrance"), format!("{:+.0}", app.develop.vibrance * 100.0), -1.0..=1.0, app.develop.vibrance, 0.02, Message::SetVibrance),
+        labeled_slider(p, lang.t("Tối góc", "Vignette"), format!("{:.0}%", app.develop.vignette * 100.0), 0.0..=1.0, app.develop.vignette, 0.02, Message::SetVignette),
     ]
     .spacing(8);
 
@@ -754,7 +757,7 @@ fn view_inspector_develop_card(app: &MinImageApp) -> Element<'_, Message> {
             text(format!("{} ({})", lang.t("LỚP PSD", "PSD LAYERS"), app.psd_layers.len()))
                 .size(10)
                 .font(theme::mono_medium())
-                .color(theme::TEXT_MUTED),
+                .color(p.text_muted),
         );
         for layer in &app.psd_layers {
             let eye = if layer.visible {
@@ -769,21 +772,21 @@ fn view_inspector_develop_card(app: &MinImageApp) -> Element<'_, Message> {
                             eye,
                             13.5,
                             if layer.visible {
-                                Color::WHITE
+                                p.text_primary
                             } else {
-                                theme::TEXT_MUTED
+                                p.text_muted
                             }
                         ),
                         text(&layer.name).size(11.5).color(if layer.visible {
-                            theme::TEXT_PRIMARY
+                            p.text_primary
                         } else {
-                            theme::TEXT_MUTED
+                            p.text_muted
                         }),
                         Space::new().width(Length::Fill),
                         text(format!("{}%", (layer.opacity as u32 * 100) / 255))
                             .size(10)
                             .font(theme::mono_medium())
-                            .color(theme::TEXT_MUTED),
+                            .color(p.text_muted),
                     ]
                     .spacing(7)
                     .align_y(Alignment::Center),
@@ -812,15 +815,16 @@ fn view_inspector_develop_card(app: &MinImageApp) -> Element<'_, Message> {
 
 fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
     let lang = app.prefs.lang;
+    let p = theme::palette(app.is_light_mode());
 
     let header = row![
-        icons::icon(icons::LAYERS_BATCH, 17.0, Color::WHITE),
+        icons::icon(icons::LAYERS_BATCH, 17.0, p.teal),
         text(lang.t("Batch Lab · Rayon", "Batch Lab · Rayon"))
             .size(15)
             .font(theme::ui_semibold())
-            .color(Color::WHITE),
+            .color(p.text_primary),
         Space::new().width(Length::Fill),
-        button(icons::icon(icons::WIN_CLOSE, 12.0, theme::TEXT_SECONDARY))
+        button(icons::icon(icons::WIN_CLOSE, 12.0, p.text_secondary))
             .padding([5, 6])
             .style(theme::ghost_button(false))
             .on_press(Message::ToggleRightPanel),
@@ -914,7 +918,7 @@ fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
             ))
             .size(12.5)
             .font(theme::ui_semibold())
-            .color(Color::WHITE),
+            .color(p.text_primary),
             Space::new().width(Length::Fill),
         ],
         queue_controls,
@@ -923,8 +927,8 @@ fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
 
     if !app.batch_files.is_empty() {
         let mut items_col = column![].spacing(3);
-        for (i, p) in app.batch_files.iter().take(8).enumerate() {
-            let fname = p
+        for (i, fp) in app.batch_files.iter().take(8).enumerate() {
+            let fname = fp
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or("file")
@@ -934,9 +938,9 @@ fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
                     text(fname)
                         .size(11)
                         .font(theme::mono_medium())
-                        .color(theme::TEXT_SECONDARY)
+                        .color(p.text_secondary)
                         .width(Length::Fill),
-                    button(text("×").size(10.5).color(theme::TEXT_MUTED))
+                    button(text("×").size(10.5).color(p.text_muted))
                         .padding([1, 5])
                         .style(theme::ghost_button(false))
                         .on_press(Message::BatchRemoveFile(i)),
@@ -953,7 +957,7 @@ fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
                     lang.t("ảnh nữa...", "more files...")
                 ))
                 .size(10.5)
-                .color(theme::TEXT_MUTED),
+                .color(p.text_muted),
             );
         }
         queue_card = queue_card.push(items_col);
@@ -967,14 +971,14 @@ fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
         text(lang.t("PRESET NHANH", "QUICK PRESETS"))
             .size(10)
             .font(theme::mono_medium())
-            .color(theme::TEXT_MUTED),
+            .color(p.text_muted),
         presets_row,
         text(lang.t("ĐỊNH DẠNG ĐẦU RA", "OUTPUT FORMAT"))
             .size(10)
             .font(theme::mono_medium())
-            .color(theme::TEXT_MUTED),
+            .color(p.text_muted),
         format_row,
-        labeled_slider(
+        labeled_slider(p, 
             lang.t("Chất lượng", "Quality"),
             format!("{:.0}%", app.batch_encode.quality),
             30.0..=100.0,
@@ -1002,7 +1006,7 @@ fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
     }
 
     if app.batch_encode.format == OutputFormat::Avif {
-        scroll_col = scroll_col.push(labeled_slider(
+        scroll_col = scroll_col.push(labeled_slider(p, 
             lang.t("Tốc độ AVIF", "AVIF Speed"),
             format!("{}", app.batch_encode.avif_speed),
             2.0..=10.0,
@@ -1017,14 +1021,14 @@ fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
             text(lang.t("GIỚI HẠN CẠNH DÀI", "MAX DIMENSION"))
                 .size(10)
                 .font(theme::mono_medium())
-                .color(theme::TEXT_MUTED),
+                .color(p.text_muted),
         )
         .push(resize_row)
         .push(
             row![
                 text(lang.t("Hậu tố tên file", "Filename Suffix"))
                     .size(11.5)
-                    .color(theme::TEXT_SECONDARY),
+                    .color(p.text_secondary),
                 text_input("_min", &app.batch_suffix)
                     .on_input(Message::BatchSetSuffix)
                     .padding([5, 8])
@@ -1086,14 +1090,14 @@ fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
         scroll_col = scroll_col.push(
             button(
                 row![
-                    icons::icon(icons::SPLIT_COMPARE, 13.5, theme::TEXT_PRIMARY),
+                    icons::icon(icons::SPLIT_COMPARE, 13.5, p.text_primary),
                     text(if app.batch_preview_busy {
                         lang.t("Đang nén thử Split...", "Encoding Split Preview...")
                     } else {
                         lang.t("Xem thử nén Split (Ảnh hiện tại)", "Live Split Compression Preview")
                     })
                     .size(11.5)
-                    .color(theme::TEXT_PRIMARY),
+                    .color(p.text_primary),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
@@ -1121,7 +1125,7 @@ fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
                 ))
                 .size(11)
                 .font(theme::mono_medium())
-                .color(theme::EMERALD_BRIGHT),
+                .color(p.emerald),
             )
             .width(Length::Fill)
             .padding([7, 10])
@@ -1142,9 +1146,9 @@ fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
             .size(11.5)
             .font(theme::mono_medium())
             .color(if summary.failed > 0 {
-                theme::AMBER_WARN
+                p.amber
             } else {
-                theme::EMERALD_BRIGHT
+                p.emerald
             }),
             text(format!(
                 "{} → {}",
@@ -1152,7 +1156,7 @@ fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
                 format_bytes(summary.total_output_bytes)
             ))
             .size(11)
-            .color(theme::TEXT_SECONDARY),
+            .color(p.text_secondary),
         ]
         .spacing(3);
 
@@ -1168,14 +1172,14 @@ fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
                 text(status_parts.join(" · "))
                     .size(10.5)
                     .font(theme::mono_medium())
-                    .color(theme::ROSE_DANGER),
+                    .color(p.rose),
             );
         }
         for err_line in summary.errors.iter().take(3) {
             sum_col = sum_col.push(
                 text(err_line.clone())
                     .size(10)
-                    .color(theme::ROSE_DANGER),
+                    .color(p.rose),
             );
         }
 
@@ -1213,7 +1217,7 @@ fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
                 text(lang.t("Nén hàng loạt (Rayon)", "Run Batch Compress (Rayon)"))
                     .size(13)
                     .font(theme::ui_semibold())
-                    .color(theme::TEXT_DARK),
+                    .color(p.text_on_cta),
             )
             .width(Length::Fill)
             .align_x(Alignment::Center),
@@ -1240,15 +1244,16 @@ fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
 
 fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
     let lang = app.prefs.lang;
+    let p = theme::palette(app.is_light_mode());
 
     let header = row![
-        icons::icon(icons::SHIELD_PRIVACY, 18.0, theme::EMERALD_BRIGHT),
+        icons::icon(icons::SHIELD_PRIVACY, 18.0, p.emerald),
         text(lang.t("Privacy Shield · 0 EXIF", "Privacy Shield · 0 EXIF"))
             .size(15)
             .font(theme::ui_semibold())
-            .color(Color::WHITE),
+            .color(p.text_primary),
         Space::new().width(Length::Fill),
-        button(icons::icon(icons::WIN_CLOSE, 12.0, theme::TEXT_SECONDARY))
+        button(icons::icon(icons::WIN_CLOSE, 12.0, p.text_secondary))
             .padding([5, 6])
             .style(theme::ghost_button(false))
             .on_press(Message::ToggleRightPanel),
@@ -1271,7 +1276,7 @@ fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
                     "Open a photo to inspect EXIF/GPS details, or use the Bulk Privacy Scrubber below."
                 ))
                 .size(11.5)
-                .color(theme::TEXT_SECONDARY),
+                .color(p.text_secondary),
             )
             .width(Length::Fill)
             .padding(12)
@@ -1283,19 +1288,19 @@ fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
         let (badge_txt, badge_col, badge_bg) = if md.has_gps {
             (
                 lang.t("PHÁT HIỆN TỌA ĐỘ GPS", "GPS LOCATION DETECTED"),
-                theme::AMBER_WARN,
+                p.amber,
                 Color::from_rgba(0.98, 0.72, 0.22, 0.22),
             )
         } else if md.exif_tag_count > 0 || md.has_exif || md.has_xmp || md.has_iptc || md.has_comments {
             (
                 lang.t("CÓ METADATA THIẾT BỊ", "DEVICE METADATA PRESENT"),
-                theme::SKY_ACCENT,
+                p.sapphire,
                 Color::from_rgba(0.42, 0.72, 1.0, 0.20),
             )
         } else {
             (
                 lang.t("AN TOÀN · 0 EXIF / 0 GPS", "VERIFIED CLEAN · 0 EXIF"),
-                theme::EMERALD_BRIGHT,
+                p.emerald,
                 Color::from_rgba(0.24, 0.78, 0.56, 0.22),
             )
         };
@@ -1309,18 +1314,18 @@ fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
             )
             .padding([4, 10])
             .style(theme::badge_pill(badge_bg, badge_col, badge_col)),
-            kv_row(lang.t("Thẻ EXIF", "EXIF Tags"), format!("{}", md.exif_tag_count)),
-            kv_row(
+            kv_row(p, lang.t("Thẻ EXIF", "EXIF Tags"), format!("{}", md.exif_tag_count)),
+            kv_row(p, 
                 lang.t("Dung lượng Metadata", "Metadata Size"),
                 format_bytes(md.metadata_bytes as u64)
             ),
-            kv_row(
+            kv_row(p, 
                 "GPS",
                 md.gps_display
                     .clone()
                     .unwrap_or_else(|| lang.t("Không có", "None").to_string())
             ),
-            kv_row(
+            kv_row(p, 
                 "XMP / IPTC / COM",
                 format!(
                     "{} / {} / {}",
@@ -1329,7 +1334,7 @@ fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
                     if md.has_comments { lang.t("Có", "Yes") } else { lang.t("Không", "No") }
                 )
             ),
-            kv_row(
+            kv_row(p, 
                 lang.t("Hồ sơ màu ICC", "ICC Color Profile"),
                 if md.has_icc {
                     format!(
@@ -1371,18 +1376,18 @@ fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
                                 .size(10)
                                 .font(theme::mono_medium())
                                 .color(if entry.is_sensitive {
-                                    theme::AMBER_WARN
+                                    p.amber
                                 } else {
-                                    theme::TEXT_MUTED
+                                    p.text_muted
                                 }),
                             Space::new().width(Length::Fill),
                             text(entry.value.chars().take(24).collect::<String>())
                                 .size(10)
                                 .font(theme::mono_medium())
                                 .color(if entry.is_sensitive {
-                                    theme::AMBER_WARN
+                                    p.amber
                                 } else {
-                                    theme::TEXT_PRIMARY
+                                    p.text_primary
                                 }),
                         ]
                         .spacing(6),
@@ -1412,7 +1417,7 @@ fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
                 ))
                 .size(10.5)
                 .font(theme::mono_medium())
-                .color(theme::EMERALD_BRIGHT),
+                .color(p.emerald),
             );
         }
 
@@ -1437,7 +1442,7 @@ fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
                     text(lang.t("Xuất bản sạch Lossless (_clean)", "Save Lossless Clean Copy"))
                         .size(12.5)
                         .font(theme::ui_semibold())
-                        .color(theme::TEXT_DARK),
+                        .color(p.text_on_cta),
                 )
                 .width(Length::Fill)
                 .align_x(Alignment::Center),
@@ -1453,7 +1458,7 @@ fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
                 container(
                     text(lang.t("Xóa EXIF trực tiếp trên file gốc", "Scrub Original File In-Place"))
                         .size(11.5)
-                        .color(theme::TEXT_PRIMARY),
+                        .color(p.text_primary),
                 )
                 .width(Length::Fill)
                 .align_x(Alignment::Center),
@@ -1481,14 +1486,14 @@ fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
         text(lang.t("XÓA EXIF HÀNG LOẠT (RAYON)", "BULK PRIVACY SCRUBBER"))
             .size(10)
             .font(theme::mono_medium())
-            .color(theme::TEXT_MUTED),
+            .color(p.text_muted),
         text(format!(
             "{} {}",
             app.privacy_bulk_files.len(),
             lang.t("ảnh đã chọn", "files selected")
         ))
         .size(12)
-        .color(theme::TEXT_PRIMARY),
+        .color(p.text_primary),
         checkbox(app.privacy_bulk_overwrite)
             .label(lang.t("Ghi đè trực tiếp trên file gốc", "Overwrite original files in-place"))
             .on_toggle(Message::PrivacyToggleBulkOverwrite)
@@ -1521,7 +1526,7 @@ fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
             ))
             .size(11)
             .font(theme::mono_medium())
-            .color(theme::EMERALD_BRIGHT),
+            .color(p.emerald),
         );
         if err_count > 0 {
             bulk_card = bulk_card.push(
@@ -1530,7 +1535,7 @@ fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
                     lang.t("file gặp lỗi khi xóa metadata", "files failed to scrub")
                 ))
                 .size(10.5)
-                .color(theme::ROSE_DANGER),
+                .color(p.rose),
             );
         }
     }
@@ -1555,6 +1560,7 @@ fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
 // ── Shared Clean Primitives ─────────────────────────────────────────────────
 
 fn labeled_slider<'a>(
+    p: theme::StudioPalette,
     label: &'a str,
     val_text: String,
     range: std::ops::RangeInclusive<f32>,
@@ -1564,12 +1570,12 @@ fn labeled_slider<'a>(
 ) -> Element<'a, Message> {
     column![
         row![
-            text(label).size(12).color(theme::TEXT_PRIMARY),
+            text(label).size(12).color(p.text_primary),
             Space::new().width(Length::Fill),
             text(val_text)
                 .size(11)
                 .font(theme::mono_medium())
-                .color(theme::TEXT_SECONDARY),
+                .color(p.text_secondary),
         ]
         .align_y(Alignment::Center),
         slider(range, value, on_change)
@@ -1594,14 +1600,14 @@ fn mode_pill<'a>(label: &'a str, active: bool, msg: Message) -> Element<'a, Mess
     .into()
 }
 
-fn kv_row<'a>(k: &'a str, v: String) -> Element<'a, Message> {
+fn kv_row<'a>(p: theme::StudioPalette, k: &'a str, v: String) -> Element<'a, Message> {
     row![
-        text(k).size(11.5).color(theme::TEXT_MUTED),
+        text(k).size(11.5).color(p.text_muted),
         Space::new().width(Length::Fill),
         text(v)
             .size(11.5)
             .font(theme::mono_medium())
-            .color(theme::TEXT_PRIMARY),
+            .color(p.text_primary),
     ]
     .align_y(Alignment::Center)
     .into()

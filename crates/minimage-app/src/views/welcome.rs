@@ -1,13 +1,13 @@
 use std::path::{Path, PathBuf};
 
 use iced::widget::{button, column, container, row, scrollable, text, Space};
-use iced::{Alignment, Color, Element, Length};
+use iced::{Alignment, Element, Length};
 
 use crate::icons;
 use crate::state::{DockTool, Message, MinImageApp, SettingsTab};
 use crate::theme;
 
-/// Serene Aero Prism Welcome Floating Glass Card over the live blue-hour alpine shader backdrop.
+/// Tactile Photographic Darkroom / Gallery Welcome Card over the 2-tone Plum Slate & Warm Silver canvas.
 pub fn view_welcome_card(app: &MinImageApp) -> Option<Element<'_, Message>> {
     if app.has_image() || app.right_panel_open || app.modal.is_some() {
         return None;
@@ -15,6 +15,7 @@ pub fn view_welcome_card(app: &MinImageApp) -> Option<Element<'_, Message>> {
 
     let m = app.layout_metrics();
     let lang = app.prefs.lang;
+    let p = theme::palette(app.is_light_mode());
 
     let gpu_badge = match &app.gpu_info {
         Some(g) if g.available => format!("{} · {}", g.backend, g.adapter_name),
@@ -25,18 +26,18 @@ pub fn view_welcome_card(app: &MinImageApp) -> Option<Element<'_, Message>> {
     };
 
     let header = row![
-        icons::brand_icon(40.0),
+        icons::brand_icon(42.0),
         column![
             text("MinImage")
-                .size(24)
-                .font(theme::ui_semibold())
-                .color(Color::WHITE),
+                .size(23)
+                .font(theme::display_semibold())
+                .color(p.text_primary),
             text(lang.t(
-                "Trình xem RAW/HEIC/PSD <15 ms · Nén WebP/AVIF · AI Offline DX12",
-                "Sub-15ms RAW/HEIC/PSD Viewer · Rayon WebP/AVIF · Offline DX12 AI"
+                "Phòng tối ảnh RAW/HEIC/PSD <15 ms · Nén WebP/AVIF · AI Offline DX12",
+                "Sub-15ms RAW/HEIC/PSD Darkroom · Rayon WebP/AVIF · Offline DX12 AI"
             ))
             .size(12.5)
-            .color(theme::TEXT_SECONDARY),
+            .color(p.text_secondary),
         ]
         .spacing(2),
     ]
@@ -46,11 +47,11 @@ pub fn view_welcome_card(app: &MinImageApp) -> Option<Element<'_, Message>> {
     let primary_actions = row![
         button(
             row![
-                icons::icon(icons::PHOTO_VIEWER, 16.0, theme::TEXT_DARK),
+                icons::icon(icons::PHOTO_VIEWER, 15.5, p.text_on_cta),
                 text(lang.t("Mở ảnh (Ctrl+O)", "Open Image (Ctrl+O)"))
                     .size(13)
                     .font(theme::ui_semibold())
-                    .color(theme::TEXT_DARK),
+                    .color(p.text_on_cta),
             ]
             .spacing(8)
             .align_y(Alignment::Center)
@@ -60,10 +61,10 @@ pub fn view_welcome_card(app: &MinImageApp) -> Option<Element<'_, Message>> {
         .on_press(Message::PickImageDialog),
         button(
             row![
-                icons::icon(icons::FOLDER_OPEN, 15.0, theme::TEXT_PRIMARY),
+                icons::icon(icons::FOLDER_OPEN, 15.0, p.amber),
                 text(lang.t("Mở thư mục", "Open Folder"))
                     .size(12.5)
-                    .color(theme::TEXT_PRIMARY),
+                    .color(p.text_primary),
             ]
             .spacing(7)
             .align_y(Alignment::Center)
@@ -73,10 +74,10 @@ pub fn view_welcome_card(app: &MinImageApp) -> Option<Element<'_, Message>> {
         .on_press(Message::PickFolderDialog),
         button(
             row![
-                icons::icon(icons::LAYERS_BATCH, 15.0, theme::TEXT_PRIMARY),
+                icons::icon(icons::LAYERS_BATCH, 15.0, p.teal),
                 text(lang.t("Nén hàng loạt", "Batch Lab"))
                     .size(12.5)
-                    .color(theme::TEXT_PRIMARY),
+                    .color(p.text_primary),
             ]
             .spacing(7)
             .align_y(Alignment::Center)
@@ -90,7 +91,7 @@ pub fn view_welcome_card(app: &MinImageApp) -> Option<Element<'_, Message>> {
 
     let mut body = column![
         header,
-        Space::new().height(6),
+        Space::new().height(4),
         primary_actions,
         container(Space::new())
             .width(Length::Fill)
@@ -104,7 +105,7 @@ pub fn view_welcome_card(app: &MinImageApp) -> Option<Element<'_, Message>> {
         .recent_files
         .iter()
         .map(PathBuf::from)
-        .filter(|p| Path::new(p).exists())
+        .filter(|pb| Path::new(pb).exists())
         .take(6)
         .collect();
 
@@ -113,7 +114,7 @@ pub fn view_welcome_card(app: &MinImageApp) -> Option<Element<'_, Message>> {
             text(lang.t("ẢNH MỞ GẦN ĐÂY", "RECENT PHOTOS"))
                 .size(10.5)
                 .font(theme::mono_medium())
-                .color(theme::TEXT_MUTED),
+                .color(p.text_muted),
         );
         let mut recent_col = column![].spacing(4);
         for pb in existing_recents {
@@ -125,8 +126,8 @@ pub fn view_welcome_card(app: &MinImageApp) -> Option<Element<'_, Message>> {
             recent_col = recent_col.push(
                 button(
                     row![
-                        icons::icon(icons::PHOTO_VIEWER, 13.0, theme::TEXT_MUTED),
-                        text(name).size(12.5).color(theme::TEXT_PRIMARY),
+                        icons::icon(icons::PHOTO_VIEWER, 13.0, p.amber),
+                        text(name).size(12.5).color(p.text_primary),
                     ]
                     .spacing(8)
                     .align_y(Alignment::Center),
@@ -147,11 +148,11 @@ pub fn view_welcome_card(app: &MinImageApp) -> Option<Element<'_, Message>> {
                         "Drag & drop RAW, HEIC, AVIF, WebP, or PSD images anywhere into this window"
                     ))
                     .size(12.5)
-                    .color(theme::TEXT_PRIMARY),
+                    .color(p.text_primary),
                     text("ARW · CR3 · NEF · DNG · RAF · HEIC · AVIF · WEBP · PSD · JXL")
                         .size(10.5)
                         .font(theme::mono_medium())
-                        .color(theme::TEXT_MUTED),
+                        .color(p.text_muted),
                 ]
                 .spacing(5)
                 .align_x(Alignment::Center),
@@ -167,14 +168,17 @@ pub fn view_welcome_card(app: &MinImageApp) -> Option<Element<'_, Message>> {
         text(gpu_badge)
             .size(11)
             .font(theme::mono_medium())
-            .color(theme::TEXT_MUTED),
+            .color(p.text_muted),
         Space::new().width(Length::Fill),
         button(
             row![
-                icons::icon(icons::SHIELD_PRIVACY, 13.0, theme::EMERALD_BRIGHT),
-                text(lang.t("Đặt làm app mặc định (42 định dạng)", "Set as Default App (42 Formats)"))
-                    .size(11.5)
-                    .color(theme::TEXT_PRIMARY),
+                icons::icon(icons::SHIELD_PRIVACY, 13.0, p.emerald),
+                text(lang.t(
+                    "Đặt làm app mặc định (42 định dạng)",
+                    "Set as Default App (42 Formats)"
+                ))
+                .size(11.5)
+                .color(p.text_primary),
             ]
             .spacing(6)
             .align_y(Alignment::Center)

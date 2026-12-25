@@ -1,5 +1,8 @@
+use iced::widget::image as iced_image;
 use iced::widget::svg::{self, Handle};
-use iced::{Color, Length};
+use iced::{Color, ContentFit, Element, Length};
+
+const BRAND_LOGO_PNG: &[u8] = include_bytes!("../../../../assets/icons/128x128.png");
 
 pub fn icon<'a>(svg_str: &'static str, size: f32, color: Color) -> svg::Svg<'a> {
     svg::Svg::new(Handle::from_memory(svg_str.as_bytes()))
@@ -8,28 +11,13 @@ pub fn icon<'a>(svg_str: &'static str, size: f32, color: Color) -> svg::Svg<'a> 
         .style(move |_theme, _status| svg::Style { color: Some(color) })
 }
 
-pub fn brand_icon<'a>(size: f32) -> svg::Svg<'a> {
-    svg::Svg::new(Handle::from_memory(BRAND_MARK.as_bytes()))
+pub fn brand_icon<'a, Message: 'a>(size: f32) -> Element<'a, Message> {
+    iced_image::Image::new(iced_image::Handle::from_bytes(BRAND_LOGO_PNG))
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
+        .content_fit(ContentFit::Contain)
+        .into()
 }
-
-pub const BRAND_MARK: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#3B82F6"/>
-      <stop offset="52%" stop-color="#6366F1"/>
-      <stop offset="100%" stop-color="#1E293B"/>
-    </linearGradient>
-    <linearGradient id="prism" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="100%" stop-color="#BAE6FD"/>
-    </linearGradient>
-  </defs>
-  <rect x="3" y="3" width="58" height="58" rx="16" fill="url(#bg)" stroke="rgba(255,255,255,0.48)" stroke-width="2.2"/>
-  <path d="M32 15 L48 45 L16 45 Z" fill="none" stroke="url(#prism)" stroke-width="4" stroke-linejoin="round"/>
-  <circle cx="32" cy="34.5" r="5.4" fill="#FFFFFF"/>
-</svg>"##;
 
 pub const WIN_MIN: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
   <path d="M3.5 8.5h9"/>

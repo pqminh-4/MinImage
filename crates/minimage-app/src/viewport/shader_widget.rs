@@ -77,6 +77,7 @@ pub struct AeroViewportProgram {
     pub glass_regions: [GlassRegion; 6],
     pub modal_open: bool,
     pub popover_open: bool,
+    pub is_light: bool,
     pub time_sec: f32,
 }
 
@@ -241,6 +242,7 @@ impl shader::Program<ViewportEvent> for AeroViewportProgram {
             clipping_warn: self.clipping_warn,
             glass_regions: self.glass_regions,
             modal_open: self.modal_open,
+            is_light: self.is_light,
             time_sec: self.time_sec,
         }
     }
@@ -297,6 +299,7 @@ pub struct AeroViewportPrimitive {
     clipping_warn: bool,
     glass_regions: [GlassRegion; 6],
     modal_open: bool,
+    is_light: bool,
     time_sec: f32,
 }
 
@@ -707,7 +710,7 @@ impl Primitive for AeroViewportPrimitive {
                 self.develop.vignette,
                 1.0,
                 if self.modal_open { 1.0 } else { 0.0 },
-                0.0,
+                if self.is_light { 1.0 } else { 0.0 },
             ],
             glass_rects,
             glass_meta,

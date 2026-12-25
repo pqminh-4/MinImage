@@ -1,10 +1,10 @@
-// Aero Prism — Unified DX12 Full-Bleed Optical Viewport + Real-Time VisionOS Frosted Glass Shader
+// MinImage — Unified DX12 Full-Bleed Darkroom Viewport + Sequoia Frosted Glass Shader
 // Renders:
-// 1. Atmospheric misty alpine Welcome Stage (when no photo loaded) OR 100% Full-Bleed Photo
+// 1. Calm 2-tone diagonal Plum Slate + Warm Silver Welcome Canvas (zero neon orbs / zero blue mountains)
+//    OR 100% optically-neutral Photographic Darkroom / Gallery canvas around loaded photos
 // 2. Catmull-Rom Bicubic upsampling (>115%), Crisp Nearest + Optical Pixel Grid (>=800%)
 // 3. Live 9-parameter Develop color grading, Highlight/Shadow Clipping Warning, Before/After Split Curtain
-// 4. Authentic VisionOS Real-Time Frosted Glass Blur (20-tap Vogel disk Gaussian) + Specular Rim Light
-//    directly over the live photo behind up to 6 detached floating glass capsules/cards!
+// 4. Tactile Sequoia Real-Time Frosted Glass (20-tap Vogel Gaussian) + 1px Top Specular Hairline
 
 struct Uniforms {
     viewport: vec2<f32>,       // Physical canvas px
@@ -22,7 +22,7 @@ struct Uniforms {
     time: f32,                 // Subtle ambient drift on welcome stage
     dev_a: vec4<f32>,          // exposure, contrast, highlights, shadows
     dev_b: vec4<f32>,          // temperature, tint, saturation, vibrance
-    vignette_pad: vec4<f32>,   // vignette, blur_strength, 0, 0
+    vignette_pad: vec4<f32>,   // vignette, blur_strength, modal_open, is_light_mode
     // Up to 6 detached VisionOS floating frosted-glass regions in PHYSICAL px: [x, y, w, h]
     glass_rects: array<vec4<f32>, 6>,
     // [corner_radius_px, tint_alpha, active (0/1), style (0=dark crystal, 1=bright frosted)]
@@ -171,53 +171,40 @@ fn apply_develop(col_in: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
     return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
-// Serene Aero Prism Blue-Hour Alpine Atmosphere (used on Welcome stage & around non-full-bleed edges)
-fn sample_welcome_atmosphere(uv: vec2<f32>) -> vec3<f32> {
-    // Deep sapphire dusk sky transitioning to misty horizon & dark alpine lake mirror
-    let sky_top = vec3<f32>(0.045, 0.075, 0.135);
-    let sky_mid = vec3<f32>(0.115, 0.165, 0.255);
-    let horizon = vec3<f32>(0.220, 0.285, 0.375);
-    let lake_dark = vec3<f32>(0.028, 0.048, 0.072);
+// Calm macOS Sequoia / Arc 2-Tone Diagonal Editorial Wash (Plum Slate + Warm Silver)
+// Zero neon orbs, zero alpine silhouettes — pure studio photographic craft.
+fn sample_welcome_atmosphere(uv: vec2<f32>, px: vec2<f32>) -> vec3<f32> {
+    let diag = clamp(uv.x * 0.62 + uv.y * 0.38, 0.0, 1.0);
+    let vert = clamp(uv.y, 0.0, 1.0);
 
-    let y = uv.y;
     var col: vec3<f32>;
-    if (y < 0.56) {
-        let t = y / 0.56;
-        col = mix(sky_top, mix(sky_mid, horizon, smoothstep(0.35, 1.0, t)), t);
+    if (u.vignette_pad.w > 0.5) {
+        // Warm Gallery Porcelain + Soft Plum Mist (top-left) -> Warm Sand Silver (bottom-right) [linear RGB]
+        let plum_mist = vec3<f32>(0.831, 0.784, 0.896);
+        let alabaster = vec3<f32>(0.913, 0.905, 0.871);
+        let warm_silver = vec3<f32>(0.888, 0.823, 0.745);
+        col = mix(plum_mist, alabaster, smoothstep(0.0, 0.52, diag));
+        col = mix(col, warm_silver, smoothstep(0.45, 1.0, diag));
+        col = mix(col, alabaster, vert * 0.16);
     } else {
-        let t = (y - 0.56) / 0.44;
-        col = mix(horizon * 0.48, lake_dark, smoothstep(0.0, 0.9, t));
+        // Darkroom Graphite + Deep Plum Slate (top-left) -> Warm Taupe-Silver (bottom-right)
+        let plum_slate = vec3<f32>(0.155, 0.116, 0.205);
+        let graphite = vec3<f32>(0.082, 0.080, 0.096);
+        let warm_slate = vec3<f32>(0.152, 0.132, 0.120);
+        col = mix(plum_slate, graphite, smoothstep(0.0, 0.52, diag));
+        col = mix(col, warm_slate, smoothstep(0.46, 1.0, diag));
+        col = mix(col, graphite, vert * 0.18);
     }
 
-    // Subtle soft atmospheric light bloom near upper center
-    let glow_d = distance(uv, vec2<f32>(0.52, 0.38));
-    col += vec3<f32>(0.22, 0.30, 0.42) * exp(-glow_d * glow_d * 4.2) * 0.35;
+    // Ultra-subtle architectural hairline grid (64px pitch, < 2.2% contrast)
+    let pitch = 64.0 * max(u.dpr, 1.0);
+    let gx = abs(fract(px.x / pitch) - 0.5) * pitch;
+    let gy = abs(fract(px.y / pitch) - 0.5) * pitch;
+    let line = 1.0 - smoothstep(0.0, 1.15 * max(u.dpr, 1.0), min(gx, gy));
+    let grid_col = select(vec3<f32>(0.17, 0.165, 0.20), vec3<f32>(0.76, 0.75, 0.73), u.vignette_pad.w > 0.5);
+    col = mix(col, grid_col, line * 0.14);
 
-    // Gentle distant mountain ridge silhouette (smooth procedural wave)
-    let ridge_far = 0.50 - 0.10 * sin(uv.x * 5.2 + 0.6) - 0.055 * cos(uv.x * 11.4 - 0.8) - 0.025 * sin(uv.x * 23.0);
-    let ridge_near = 0.55 - 0.07 * sin(uv.x * 3.8 + 2.1) - 0.045 * cos(uv.x * 9.2 + 0.5) - 0.015 * sin(uv.x * 19.0);
-
-    if (y > ridge_far && y < 0.60) {
-        let mist = smoothstep(ridge_far, 0.60, y);
-        col = mix(vec3<f32>(0.085, 0.125, 0.185), col * 0.85, mist * 0.45);
-    }
-    if (y > ridge_near && y < 0.62) {
-        col = mix(vec3<f32>(0.045, 0.072, 0.105), vec3<f32>(0.06, 0.09, 0.13), smoothstep(ridge_near, 0.62, y));
-    }
-    // Soft lake water reflection of ridges
-    if (y >= 0.59) {
-        let refl_y = 0.59 - (y - 0.59) * 0.72;
-        if (refl_y > ridge_near) {
-            col = mix(col, vec3<f32>(0.035, 0.058, 0.082), 0.55);
-        }
-        // Gentle water ripple sheen
-        let ripple = sin(uv.y * 220.0 + uv.x * 14.0) * 0.5 + 0.5;
-        col += vec3<f32>(0.06, 0.10, 0.14) * ripple * exp(-abs(uv.x - 0.5) * 3.2) * (1.0 - (y - 0.59) * 1.8) * 0.18;
-    }
-
-    // Subtle film vignette
-    let vig = 1.0 - 0.34 * smoothstep(0.45, 1.15, distance(uv, vec2<f32>(0.5, 0.5)) * 1.4);
-    return clamp(col * vig, vec3<f32>(0.0), vec3<f32>(1.0));
+    return clamp(col, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
 fn screen_px_to_img_uv(px: vec2<f32>) -> vec2<f32> {
@@ -234,22 +221,16 @@ fn eval_scene_color(px: vec2<f32>, crisp_mode: bool) -> vec3<f32> {
     let uv_scr = px / max(u.viewport, vec2<f32>(1.0, 1.0));
 
     if (u.has_image < 0.5) {
-        return sample_welcome_atmosphere(uv_scr);
+        return sample_welcome_atmosphere(uv_scr, px);
     }
 
     let uv = screen_px_to_img_uv(px);
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-        // Pure Aero Prism darkroom canvas — zero edge-pixel sampling so text/invoices never streak
-        let center_d = distance(uv_scr, vec2<f32>(0.5, 0.46));
-        let radial_lift = exp(-center_d * center_d * 2.4) * 0.014;
-        let vig = 1.0 - 0.36 * smoothstep(0.38, 1.10, center_d * 1.28);
-        let base_slate = vec3<f32>(0.016, 0.022, 0.034)
-            + vec3<f32>(0.009, 0.014, 0.024) * (1.0 - uv_scr.y);
-        return clamp(
-            (base_slate + vec3<f32>(radial_lift * 0.72, radial_lift * 0.88, radial_lift * 1.15)) * vig,
-            vec3<f32>(0.0),
-            vec3<f32>(1.0),
-        );
+        // Optically neutral photographic darkroom / warm gallery surround — zero color cast!
+        if (u.vignette_pad.w > 0.5) {
+            return vec3<f32>(0.855, 0.850, 0.835);
+        }
+        return vec3<f32>(0.068, 0.068, 0.076);
     }
 
     let use_after = (u.has_after > 0.5) && (u.split_active < 0.5 || uv_scr.x >= u.split_x);
@@ -359,13 +340,15 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     }
 
     // Apply subtle background dimming BEFORE frosted glass regions when a modal is open
-    // so the modal's own VisionOS frosted crystal card stays 100% luminous and clear!
     if (u.vignette_pad.z > 0.5) {
-        color = mix(color, vec3<f32>(0.015, 0.025, 0.045), 0.52);
+        let scrim = select(vec3<f32>(0.006, 0.006, 0.010), vec3<f32>(0.18, 0.17, 0.21), u.vignette_pad.w > 0.5);
+        let scrim_a = select(0.58, 0.28, u.vignette_pad.w > 0.5);
+        color = mix(color, scrim, scrim_a);
     }
 
-    // Apply VisionOS Real-Time Frosted Crystal Glass Regions (SDF + Golden-Angle Blur + Specular Rim)
-    let blur_rad = 22.0 * max(u.dpr, 1.0);
+    // Apply macOS Sequoia / Arc Tactile Frosted Glass Regions (20-tap Gaussian + 1px Top Specular Edge)
+    let blur_rad = 18.0 * max(u.dpr, 1.0);
+    let is_light = u.vignette_pad.w > 0.5;
     for (var i = 0; i < 6; i = i + 1) {
         let gmeta = u.glass_meta[i];
         if (gmeta.z < 0.5) {
@@ -377,33 +360,51 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let rel = px - center;
         let d = sd_rounded_box(rel, half_sz, gmeta.x);
 
-        // Soft downward-offset ambient drop shadow just outside glass capsule
-        let shadow_d = sd_rounded_box(rel - vec2<f32>(0.0, 4.5 * u.dpr), half_sz, gmeta.x);
+        // Natural soft physical drop shadow outside floating panel
+        let shadow_d = sd_rounded_box(rel - vec2<f32>(0.0, 5.0 * u.dpr), half_sz, gmeta.x);
         if (d > 0.0 && shadow_d > 0.0 && shadow_d < 24.0 * u.dpr) {
-            let shadow = exp(-shadow_d / (8.5 * u.dpr)) * 0.26;
+            let shadow_strength = select(0.32, 0.10, is_light);
+            let shadow = exp(-shadow_d / (8.0 * u.dpr)) * shadow_strength;
             color *= (1.0 - shadow);
         }
 
-        // Inside glass capsule -> Real-time GPU Frosted Blur + VisionOS Satin Tint + Specular Edge Rim
+        // Inside panel -> Airy Frosted Glass (80-88% studio legibility) + Crisp 1px Hairline Border
         if (d <= 0.75 * u.dpr) {
             let aa = 1.0 - smoothstep(-0.75 * u.dpr, 0.75 * u.dpr, d);
             let blurred = sample_frosted_blur(px, blur_rad);
 
-            // Subtle VisionOS frosted saturation lift + luminous crystal satin tint
             let luma_b = dot(blurred, vec3<f32>(0.2126, 0.7152, 0.0722));
-            let sat_blur = mix(vec3<f32>(luma_b), blurred, 1.22);
-            let tint_col = select(vec3<f32>(0.075, 0.105, 0.155), vec3<f32>(0.135, 0.175, 0.235), gmeta.w > 0.5);
-            var glass = mix(sat_blur, tint_col, clamp(gmeta.y, 0.20, 0.78));
+            let sat_blur = mix(vec3<f32>(luma_b), blurred, 1.12);
 
-            // Gentle top-down luminous VisionOS inner sheen
+            var tint_col: vec3<f32>;
+            var eff_alpha: f32;
+            if (is_light) {
+                tint_col = select(vec3<f32>(0.935, 0.928, 0.910), vec3<f32>(0.973, 0.965, 0.947), gmeta.w > 0.5);
+                eff_alpha = clamp(max(gmeta.y, 0.84), 0.84, 0.94);
+            } else {
+                tint_col = select(vec3<f32>(0.108, 0.106, 0.126), vec3<f32>(0.132, 0.128, 0.154), gmeta.w > 0.5);
+                eff_alpha = clamp(max(gmeta.y, 0.78), 0.78, 0.90);
+            }
+            var glass = mix(sat_blur, tint_col, eff_alpha);
+
+            // Subtle vertical satin depth (~3% sheen, zero glare)
             let norm_y = clamp((rel.y / max(half_sz.y, 1.0)) * 0.5 + 0.5, 0.0, 1.0);
-            glass += vec3<f32>(0.22, 0.28, 0.36) * pow(1.0 - norm_y, 2.6) * 0.20;
+            if (!is_light) {
+                glass += vec3<f32>(0.024, 0.022, 0.032) * pow(1.0 - norm_y, 2.2);
+            } else {
+                glass += vec3<f32>(0.014, 0.014, 0.014) * (1.0 - norm_y);
+            }
 
-            // Directional 1.15px specular crystal rim light + luminous top-center glint (Demo 3 signature!)
-            let rim_band = smoothstep(-1.75 * u.dpr, -0.2 * u.dpr, d);
-            let top_light = clamp(0.68 - (rel.y / max(half_sz.y, 1.0)) * 0.44 - (rel.x / max(half_sz.x, 1.0)) * 0.14, 0.24, 1.0);
-            let top_glint = exp(-pow(rel.x / max(half_sz.x * 0.45, 1.0), 2.0)) * smoothstep(0.0, -half_sz.y * 0.85, rel.y);
-            glass = mix(glass, vec3<f32>(0.94, 0.97, 1.0), clamp(rim_band * (top_light * 0.46 + top_glint * 0.38), 0.0, 0.88));
+            // Crisp 1px perimeter hairline + subtle 1px top specular edge (macOS Sequoia signature)
+            let rim_band = smoothstep(-1.35 * u.dpr, -0.15 * u.dpr, d);
+            let is_top_edge = smoothstep(0.0, -half_sz.y * 0.65, rel.y);
+            if (is_light) {
+                let border_c = mix(vec3<f32>(0.68, 0.67, 0.71), vec3<f32>(1.0, 1.0, 1.0), is_top_edge * 0.72);
+                glass = mix(glass, border_c, rim_band * 0.55);
+            } else {
+                let border_alpha = 0.14 + is_top_edge * 0.18;
+                glass = mix(glass, vec3<f32>(0.88, 0.86, 0.94), rim_band * border_alpha);
+            }
 
             color = mix(color, glass, aa);
         }

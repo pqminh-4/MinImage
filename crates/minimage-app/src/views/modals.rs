@@ -53,15 +53,16 @@ pub fn view_active_modal(app: &MinImageApp) -> Option<Element<'_, Message>> {
 
 fn view_settings_modal(app: &MinImageApp) -> Element<'_, Message> {
     let lang = app.prefs.lang;
+    let p = theme::palette(app.is_light_mode());
 
     let header = row![
-        icons::icon(icons::SETTINGS, 18.0, Color::WHITE),
+        icons::icon(icons::SETTINGS, 18.0, p.amber),
         text(lang.t("Cài đặt & Ứng dụng Mặc định", "Settings & Default Apps"))
             .size(16.5)
             .font(theme::ui_semibold())
-            .color(Color::WHITE),
+            .color(p.text_primary),
         Space::new().width(Length::Fill),
-        button(icons::icon(icons::WIN_CLOSE, 13.0, theme::TEXT_SECONDARY))
+        button(icons::icon(icons::WIN_CLOSE, 13.0, p.text_secondary))
             .padding([6, 8])
             .style(theme::ghost_button(false))
             .on_press(Message::CloseModal),
@@ -111,6 +112,7 @@ fn view_settings_modal(app: &MinImageApp) -> Element<'_, Message> {
 
 fn view_default_apps_tab(app: &MinImageApp) -> Element<'_, Message> {
     let lang = app.prefs.lang;
+    let p = theme::palette(app.is_light_mode());
 
     let summary_text = match &app.assoc_report {
         Some(r) => format!(
@@ -136,21 +138,21 @@ fn view_default_apps_tab(app: &MinImageApp) -> Element<'_, Message> {
                 text(summary_text)
                     .size(12.5)
                     .font(theme::ui_semibold())
-                    .color(Color::WHITE),
+                    .color(p.text_primary),
                 text(lang.t(
                     "Windows 11 bảo vệ UserChoice nên ứng dụng không được ghi đè lén. Bấm nút bên dưới để mở thẳng trang MinImage hoặc bấm từng đuôi ảnh (kể cả 21 định dạng RAW) để chọn 'Always'.",
                     "Windows 11 protects UserChoice against silent overwrites. Open MinImage's dedicated Default Apps page or click any format chip (including all 21 Camera RAWs) to set 'Always'."
                 ))
                 .size(11.5)
-                .color(theme::TEXT_SECONDARY),
+                .color(p.text_secondary),
                 row![
                     button(
                         row![
-                            icons::icon(icons::EXTERNAL_LINK, 14.0, theme::TEXT_DARK),
+                            icons::icon(icons::EXTERNAL_LINK, 14.0, p.text_on_cta),
                             text(lang.t("Mở trang MinImage trong Default Apps", "Open MinImage Default Apps Page"))
                                 .size(12)
                                 .font(theme::ui_semibold())
-                                .color(theme::TEXT_DARK),
+                                .color(p.text_on_cta),
                         ]
                         .spacing(7)
                         .align_y(Alignment::Center)
@@ -160,7 +162,7 @@ fn view_default_apps_tab(app: &MinImageApp) -> Element<'_, Message> {
                     .on_press(Message::RegisterAndOpenDefaultApps),
                     button(
                         row![
-                            icons::icon(icons::REFRESH, 13.5, theme::TEXT_PRIMARY),
+                            icons::icon(icons::REFRESH, 13.5, p.text_primary),
                             text(lang.t("Quét lại", "Refresh")).size(12),
                         ]
                         .spacing(6)
@@ -228,7 +230,7 @@ fn view_default_apps_tab(app: &MinImageApp) -> Element<'_, Message> {
                 text(lang.t(title_vi, title_en))
                     .size(10)
                     .font(theme::mono_medium())
-                    .color(theme::TEXT_MUTED),
+                    .color(p.text_muted),
             );
 
             // Render clean 4-column grid of clickable format chips invoking native SHOpenWithDialog!
@@ -247,9 +249,9 @@ fn view_default_apps_tab(app: &MinImageApp) -> Element<'_, Message> {
                                 .size(11.5)
                                 .font(theme::mono_medium())
                                 .color(if item.is_default {
-                                    theme::EMERALD_BRIGHT
+                                    p.emerald
                                 } else {
-                                    Color::WHITE
+                                    p.text_primary
                                 }),
                             text(if item.current_app.is_empty() {
                                 lang.t("Chưa đặt", "Unset")
@@ -257,7 +259,7 @@ fn view_default_apps_tab(app: &MinImageApp) -> Element<'_, Message> {
                                 &item.current_app
                             })
                             .size(9.5)
-                            .color(theme::TEXT_MUTED),
+                            .color(p.text_muted),
                         ]
                         .spacing(2),
                     )
@@ -281,6 +283,7 @@ fn view_default_apps_tab(app: &MinImageApp) -> Element<'_, Message> {
 
 fn view_performance_tab(app: &MinImageApp) -> Element<'_, Message> {
     let lang = app.prefs.lang;
+    let p = theme::palette(app.is_light_mode());
     let (cached_count, cached_bytes, max_bytes) = app.services.frame_cache.lock().stats();
     let active_ai_providers = app.services.ai_sessions.lock().active_providers();
 
@@ -290,11 +293,11 @@ fn view_performance_tab(app: &MinImageApp) -> Element<'_, Message> {
                 text(lang.t("BỘ XỬ LÝ GPU DIRECTX 12 / WGPU", "DIRECTX 12 / WGPU ENGINE"))
                     .size(10)
                     .font(theme::mono_medium())
-                    .color(theme::TEXT_MUTED),
+                    .color(p.text_muted),
                 text(format!("{} ({})", g.adapter_name, g.backend))
                     .size(14)
                     .font(theme::ui_semibold())
-                    .color(Color::WHITE),
+                    .color(p.text_primary),
                 text(format!(
                     "{} · {} {}px · {}",
                     g.device_type,
@@ -303,14 +306,14 @@ fn view_performance_tab(app: &MinImageApp) -> Element<'_, Message> {
                     g.driver_info
                 ))
                 .size(11.5)
-                .color(theme::TEXT_SECONDARY),
+                .color(p.text_secondary),
                 text(lang.t(
                     "Không WebView2 · Không Node.js · 100% Giao diện GPU Rust gốc",
                     "Zero WebView2 · Zero Node.js · 100% Native Rust GPU UI"
                 ))
                 .size(11)
                 .font(theme::mono_medium())
-                .color(theme::EMERALD_BRIGHT),
+                .color(p.emerald),
             ]
             .spacing(5);
 
@@ -319,7 +322,7 @@ fn view_performance_tab(app: &MinImageApp) -> Element<'_, Message> {
                     c = c.push(
                         text(format!("{}: {err}", lang.t("Lỗi GPU", "GPU Error")))
                             .size(11)
-                            .color(theme::ROSE_DANGER),
+                            .color(p.rose),
                     );
                 }
             }
@@ -328,7 +331,7 @@ fn view_performance_tab(app: &MinImageApp) -> Element<'_, Message> {
         None => container(
             text(lang.t("Đang khởi tạo DX12 GPU...", "Initializing DX12 GPU..."))
                 .size(12.5)
-                .color(theme::TEXT_SECONDARY),
+                .color(p.text_secondary),
         ),
     }
     .width(Length::Fill)
@@ -359,7 +362,7 @@ fn view_performance_tab(app: &MinImageApp) -> Element<'_, Message> {
             text(lang.t("AI OFFLINE RUNTIME (ONNX / DIRECTML)", "OFFLINE AI RUNTIME (ONNX / DIRECTML)"))
                 .size(10)
                 .font(theme::mono_medium())
-                .color(theme::TEXT_MUTED),
+                .color(p.text_muted),
             checkbox(app.ai_prefer_directml)
                 .label(lang.t(
                     "Ưu tiên tăng tốc GPU DirectML (tắt để chạy hoàn toàn trên CPU)",
@@ -371,7 +374,7 @@ fn view_performance_tab(app: &MinImageApp) -> Element<'_, Message> {
             text(ai_sessions_summary)
                 .size(11)
                 .font(theme::mono_medium())
-                .color(theme::TEXT_MUTED),
+                .color(p.text_muted),
             button(
                 text(lang.t("Giải phóng VRAM/RAM phiên AI", "Unload Cached AI Sessions")).size(12)
             )
@@ -392,12 +395,12 @@ fn view_performance_tab(app: &MinImageApp) -> Element<'_, Message> {
             row![
                 text(lang.t("Giới hạn RAM LRU Cache", "RAM LRU Frame Cache Budget"))
                     .size(12.5)
-                    .color(Color::WHITE),
+                    .color(p.text_primary),
                 Space::new().width(Length::Fill),
                 text(format!("{} MB", app.prefs.cache_budget_mb))
                     .size(12)
                     .font(theme::mono_medium())
-                    .color(theme::SKY_ACCENT),
+                    .color(p.sapphire),
             ],
             slider(
                 256.0_f32..=2048.0_f32,
@@ -415,7 +418,7 @@ fn view_performance_tab(app: &MinImageApp) -> Element<'_, Message> {
             ))
             .size(11)
             .font(theme::mono_medium())
-            .color(theme::TEXT_MUTED),
+            .color(p.text_muted),
             button(text(lang.t("Xóa bộ nhớ đệm Thumbnail SQLite", "Clear SQLite Thumbnail Cache")).size(12))
                 .padding([7, 12])
                 .style(theme::glass_chip_button(false))
@@ -432,6 +435,7 @@ fn view_performance_tab(app: &MinImageApp) -> Element<'_, Message> {
 
 fn view_general_tab(app: &MinImageApp) -> Element<'_, Message> {
     let lang = app.prefs.lang;
+    let p = theme::palette(app.is_light_mode());
 
     let mut inner_col = column![
         checkbox(app.prefs.keep_in_tray)
@@ -452,7 +456,7 @@ fn view_general_tab(app: &MinImageApp) -> Element<'_, Message> {
                 "Note: System Tray icon is unavailable in this session, so × will exit the app directly."
             ))
             .size(11)
-            .color(theme::AMBER_WARN),
+            .color(p.amber),
         );
     }
 
@@ -469,9 +473,29 @@ fn view_general_tab(app: &MinImageApp) -> Element<'_, Message> {
         )
         .push(
             row![
+                text(lang.t("Chế độ giao diện", "Appearance Mode"))
+                    .size(12.5)
+                    .color(p.text_primary),
+                Space::new().width(Length::Fill),
+                button(
+                    text(if p.is_light {
+                        lang.t("Gallery Sáng (Chuyển sang Darkroom)", "Light Gallery (Switch to Darkroom)")
+                    } else {
+                        lang.t("Darkroom Tối (Chuyển sang Gallery Sáng)", "Darkroom (Switch to Light Gallery)")
+                    })
+                    .size(12)
+                )
+                .padding([7, 14])
+                .style(theme::glass_chip_button(false))
+                .on_press(Message::ToggleThemeMode),
+            ]
+            .align_y(Alignment::Center),
+        )
+        .push(
+            row![
                 text(lang.t("Ngôn ngữ giao diện", "Interface Language"))
                     .size(12.5)
-                    .color(Color::WHITE),
+                    .color(p.text_primary),
                 Space::new().width(Length::Fill),
                 button(
                     text(if lang == Lang::Vi {
@@ -496,12 +520,12 @@ fn view_general_tab(app: &MinImageApp) -> Element<'_, Message> {
         .push(
             row![
                 text(format!(
-                    "MinImage v{} · Aero Prism Native DX12",
+                    "MinImage v{} · Pure Rust Native DX12",
                     env!("CARGO_PKG_VERSION")
                 ))
                 .size(11.5)
                 .font(theme::mono_medium())
-                .color(theme::TEXT_MUTED),
+                .color(p.text_muted),
                 Space::new().width(Length::Fill),
                 button(text(lang.t("Thoát ứng dụng hoàn toàn", "Quit Application")).size(11.5))
                     .padding([6, 12])
@@ -549,7 +573,7 @@ fn view_general_tab(app: &MinImageApp) -> Element<'_, Message> {
             text(format!("{} v{}", lang.t("Xem bản", "View"), info.version))
                 .size(12)
                 .font(theme::ui_semibold())
-                .color(theme::TEXT_DARK),
+                .color(p.text_on_cta),
         )
         .padding([7, 14])
         .style(theme::luminous_white_cta)
@@ -572,7 +596,7 @@ fn view_general_tab(app: &MinImageApp) -> Element<'_, Message> {
         .into(),
         _ => button(
             row![
-                icons::icon(icons::REFRESH, 13.0, theme::TEXT_PRIMARY),
+                icons::icon(icons::REFRESH, 13.0, p.text_primary),
                 text(lang.t("Kiểm tra bản cập nhật ngay", "Check for Updates Now")).size(12),
             ]
             .spacing(6)
@@ -587,11 +611,11 @@ fn view_general_tab(app: &MinImageApp) -> Element<'_, Message> {
     let update_card = container(
         column![
             row![
-                icons::icon(icons::ARROW_UP_CIRCLE, 15.0, theme::EMERALD_BRIGHT),
+                icons::icon(icons::ARROW_UP_CIRCLE, 15.0, p.emerald),
                 text(lang.t("CẬP NHẬT TỰ ĐỘNG (GITHUB RELEASES)", "AUTO-UPDATE (GITHUB RELEASES)"))
                     .size(10)
                     .font(theme::mono_medium())
-                    .color(theme::TEXT_MUTED),
+                    .color(p.text_muted),
             ]
             .spacing(6)
             .align_y(Alignment::Center),
@@ -606,7 +630,7 @@ fn view_general_tab(app: &MinImageApp) -> Element<'_, Message> {
             row![
                 text(update_status_label)
                     .size(11.5)
-                    .color(theme::TEXT_SECONDARY),
+                    .color(p.text_secondary),
                 Space::new().width(Length::Fill),
                 update_action_btn,
             ]
@@ -631,15 +655,16 @@ fn view_general_tab(app: &MinImageApp) -> Element<'_, Message> {
 
 fn view_ai_models_modal(app: &MinImageApp) -> Element<'_, Message> {
     let lang = app.prefs.lang;
+    let p = theme::palette(app.is_light_mode());
 
     let header = row![
-        icons::icon(icons::SPARKLES, 18.0, theme::SKY_ACCENT),
+        icons::icon(icons::SPARKLES, 18.0, p.sapphire),
         text(lang.t("Quản lý Model AI Offline (ONNX DirectML)", "Offline AI Model Manager (ONNX DirectML)"))
             .size(16)
             .font(theme::ui_semibold())
-            .color(Color::WHITE),
+            .color(p.text_primary),
         Space::new().width(Length::Fill),
-        button(icons::icon(icons::WIN_CLOSE, 13.0, theme::TEXT_SECONDARY))
+        button(icons::icon(icons::WIN_CLOSE, 13.0, p.text_secondary))
             .padding([6, 8])
             .style(theme::ghost_button(false))
             .on_press(Message::CloseModal),
@@ -677,7 +702,7 @@ fn view_ai_models_modal(app: &MinImageApp) -> Element<'_, Message> {
                 text(format!("{status_label} {:.0}%", prog.percent))
                     .size(11.5)
                     .font(theme::mono_medium())
-                    .color(theme::SKY_ACCENT),
+                    .color(p.sapphire),
                 button(text(lang.t("Hủy", "Cancel")).size(11))
                     .padding([4, 9])
                     .style(theme::danger_glass_button)
@@ -692,7 +717,7 @@ fn view_ai_models_modal(app: &MinImageApp) -> Element<'_, Message> {
                     format!("SHA-256 ✓ · {}", format_bytes(m.file_size_bytes)),
                     Color::from_rgba(0.20, 0.72, 0.50, 0.22),
                     Color::from_rgba(0.42, 0.92, 0.72, 0.45),
-                    theme::EMERALD_BRIGHT,
+                    p.emerald,
                 )
             } else {
                 (
@@ -703,7 +728,7 @@ fn view_ai_models_modal(app: &MinImageApp) -> Element<'_, Message> {
                     ),
                     Color::from_rgba(0.96, 0.68, 0.18, 0.22),
                     Color::from_rgba(0.98, 0.78, 0.34, 0.45),
-                    theme::AMBER_WARN,
+                    p.amber,
                 )
             };
             row![
@@ -715,7 +740,7 @@ fn view_ai_models_modal(app: &MinImageApp) -> Element<'_, Message> {
                 )
                 .padding([4, 9])
                 .style(theme::badge_pill(badge_bg, badge_border, badge_fg)),
-                button(icons::icon(icons::TRASH, 13.5, theme::ROSE_DANGER))
+                button(icons::icon(icons::TRASH, 13.5, p.rose))
                     .padding([6, 8])
                     .style(theme::danger_glass_button)
                     .on_press(Message::DeleteAiModel(m.id.clone())),
@@ -727,11 +752,11 @@ fn view_ai_models_modal(app: &MinImageApp) -> Element<'_, Message> {
             row![
                 button(
                     row![
-                        icons::icon(icons::DOWNLOAD, 13.0, theme::TEXT_DARK),
+                        icons::icon(icons::DOWNLOAD, 13.0, p.text_on_cta),
                         text(format!("{} ({:.1} MB)", lang.t("Tải 1 lần", "Download"), m.approx_size_mb))
                             .size(11.5)
                             .font(theme::ui_semibold())
-                            .color(theme::TEXT_DARK),
+                            .color(p.text_on_cta),
                     ]
                     .spacing(6)
                     .align_y(Alignment::Center)
@@ -755,28 +780,28 @@ fn view_ai_models_modal(app: &MinImageApp) -> Element<'_, Message> {
                         text(&m.name)
                             .size(13.5)
                             .font(theme::ui_semibold())
-                            .color(Color::WHITE),
-                        container(text(task_tag).size(10).color(theme::SKY_ACCENT))
+                            .color(p.text_primary),
+                        container(text(task_tag).size(10).color(p.sapphire))
                             .padding([2, 8])
                             .style(theme::badge_pill(
                                 Color::from_rgba(0.36, 0.66, 1.0, 0.18),
                                 Color::from_rgba(0.46, 0.76, 1.0, 0.40),
-                                theme::SKY_ACCENT
+                                p.sapphire
                             )),
                         Space::new().width(Length::Fill),
                         text(&m.license)
                             .size(10)
                             .font(theme::mono_medium())
-                            .color(theme::TEXT_MUTED),
+                            .color(p.text_muted),
                     ]
                     .spacing(8)
                     .align_y(Alignment::Center),
-                    text(desc).size(11.5).color(theme::TEXT_SECONDARY),
+                    text(desc).size(11.5).color(p.text_secondary),
                     row![
                         text(&m.file_name)
                             .size(10.5)
                             .font(theme::mono_medium())
-                            .color(theme::TEXT_MUTED),
+                            .color(p.text_muted),
                         Space::new().width(Length::Fill),
                         actions,
                     ]
@@ -797,7 +822,7 @@ fn view_ai_models_modal(app: &MinImageApp) -> Element<'_, Message> {
             "One-time SHA-256 verified download or air-gapped local .onnx import — inference runs 100% offline on DirectML GPU."
         ))
         .size(11.5)
-        .color(theme::TEXT_SECONDARY),
+        .color(p.text_secondary),
         scrollable(list)
             .height(Length::Fill)
             .style(theme::glass_scrollable),
@@ -922,6 +947,11 @@ pub fn build_command_entries(lang: Lang) -> Vec<CommandEntry> {
             message: Message::OpenModal(ModalKind::AiModels),
         },
         CommandEntry {
+            label: lang.t("Chuyển giao diện Darkroom Tối / Gallery Sáng", "Toggle Darkroom / Light Gallery").to_string(),
+            shortcut: "",
+            message: Message::ToggleThemeMode,
+        },
+        CommandEntry {
             label: lang.t("Kiểm tra bản cập nhật MinImage mới", "Check for MinImage Updates").to_string(),
             shortcut: "",
             message: Message::CheckForUpdatesManual,
@@ -931,6 +961,7 @@ pub fn build_command_entries(lang: Lang) -> Vec<CommandEntry> {
 
 fn view_command_palette(app: &MinImageApp) -> Element<'_, Message> {
     let lang = app.prefs.lang;
+    let p = theme::palette(app.is_light_mode());
     let q = app.command_query.trim().to_ascii_lowercase();
     let entries = build_command_entries(lang);
 
@@ -956,12 +987,12 @@ fn view_command_palette(app: &MinImageApp) -> Element<'_, Message> {
         list = list.push(
             button(
                 row![
-                    text(entry.label).size(12.5).color(theme::TEXT_PRIMARY),
+                    text(entry.label).size(12.5).color(p.text_primary),
                     Space::new().width(Length::Fill),
                     text(entry.shortcut)
                         .size(10.5)
                         .font(theme::mono_medium())
-                        .color(theme::TEXT_MUTED),
+                        .color(p.text_muted),
                 ]
                 .align_y(Alignment::Center),
             )
@@ -984,6 +1015,7 @@ fn view_command_palette(app: &MinImageApp) -> Element<'_, Message> {
 
 fn view_confirm_delete_modal(app: &MinImageApp) -> Element<'_, Message> {
     let lang = app.prefs.lang;
+    let p = theme::palette(app.is_light_mode());
     let file_name = app
         .pending_delete
         .as_ref()
@@ -994,11 +1026,11 @@ fn view_confirm_delete_modal(app: &MinImageApp) -> Element<'_, Message> {
 
     column![
         row![
-            icons::icon(icons::TRASH, 18.0, theme::ROSE_DANGER),
+            icons::icon(icons::TRASH, 18.0, p.rose),
             text(lang.t("Chuyển ảnh vào Thùng rác?", "Move photo to Recycle Bin?"))
                 .size(16.0)
                 .font(theme::ui_semibold())
-                .color(Color::WHITE),
+                .color(p.text_primary),
         ]
         .spacing(10)
         .align_y(Alignment::Center),
@@ -1008,13 +1040,13 @@ fn view_confirm_delete_modal(app: &MinImageApp) -> Element<'_, Message> {
             file_name
         ))
         .size(12.5)
-        .color(theme::TEXT_SECONDARY),
+        .color(p.text_secondary),
         text(lang.t(
             "Mẹo: Dùng Shift+Delete để chuyển nhanh không cần hỏi lại.",
             "Tip: Use Shift+Delete to move directly without confirmation."
         ))
         .size(11.0)
-        .color(theme::TEXT_MUTED),
+        .color(p.text_muted),
         Space::new().height(Length::Fill),
         row![
             Space::new().width(Length::Fill),
@@ -1040,16 +1072,17 @@ fn view_confirm_delete_modal(app: &MinImageApp) -> Element<'_, Message> {
 
 fn view_update_modal(app: &MinImageApp) -> Element<'_, Message> {
     let lang = app.prefs.lang;
+    let p = theme::palette(app.is_light_mode());
     let current_ver = env!("CARGO_PKG_VERSION");
 
     let header = row![
-        icons::icon(icons::ARROW_UP_CIRCLE, 19.0, theme::EMERALD_BRIGHT),
+        icons::icon(icons::ARROW_UP_CIRCLE, 19.0, p.emerald),
         text(lang.t("Cập nhật MinImage", "MinImage Update"))
             .size(16.5)
             .font(theme::ui_semibold())
-            .color(Color::WHITE),
+            .color(p.text_primary),
         Space::new().width(Length::Fill),
-        button(icons::icon(icons::WIN_CLOSE, 13.0, theme::TEXT_SECONDARY))
+        button(icons::icon(icons::WIN_CLOSE, 13.0, p.text_secondary))
             .padding([6, 8])
             .style(theme::ghost_button(false))
             .on_press(Message::CloseModal),
@@ -1065,11 +1098,11 @@ fn view_update_modal(app: &MinImageApp) -> Element<'_, Message> {
                     "Checking GitHub Releases (latest.json)..."
                 ))
                 .size(13)
-                .color(theme::TEXT_PRIMARY),
+                .color(p.text_primary),
                 text(format!("v{current_ver}"))
                     .size(11.5)
                     .font(theme::mono_medium())
-                    .color(theme::TEXT_MUTED),
+                    .color(p.text_muted),
             ]
             .spacing(6)
             .align_x(Alignment::Center),
@@ -1086,11 +1119,11 @@ fn view_update_modal(app: &MinImageApp) -> Element<'_, Message> {
                     text(lang.t("Bạn đang dùng phiên bản mới nhất!", "MinImage is up to date!"))
                         .size(14.5)
                         .font(theme::ui_semibold())
-                        .color(theme::EMERALD_BRIGHT),
+                        .color(p.emerald),
                     text(format!("v{current_ver} (Latest: v{latest})"))
                         .size(12)
                         .font(theme::mono_medium())
-                        .color(theme::TEXT_SECONDARY),
+                        .color(p.text_secondary),
                 ]
                 .spacing(6)
             )
@@ -1108,7 +1141,7 @@ fn view_update_modal(app: &MinImageApp) -> Element<'_, Message> {
                     text(lang.t("Đóng", "Close"))
                         .size(12.5)
                         .font(theme::ui_semibold())
-                        .color(theme::TEXT_DARK)
+                        .color(p.text_on_cta)
                 )
                 .padding([8, 18])
                 .style(theme::luminous_white_cta)
@@ -1125,8 +1158,8 @@ fn view_update_modal(app: &MinImageApp) -> Element<'_, Message> {
                     text(lang.t("Không thể hoàn tất cập nhật", "Update Error"))
                         .size(13.5)
                         .font(theme::ui_semibold())
-                        .color(theme::ROSE_DANGER),
-                    text(err).size(12).color(theme::TEXT_SECONDARY),
+                        .color(p.rose),
+                    text(err).size(12).color(p.text_secondary),
                 ]
                 .spacing(6)
             )
@@ -1144,7 +1177,7 @@ fn view_update_modal(app: &MinImageApp) -> Element<'_, Message> {
                     text(lang.t("Thử kiểm tra lại", "Retry Check"))
                         .size(12.5)
                         .font(theme::ui_semibold())
-                        .color(theme::TEXT_DARK)
+                        .color(p.text_on_cta)
                 )
                 .padding([8, 16])
                 .style(theme::luminous_white_cta)
@@ -1181,29 +1214,29 @@ fn view_update_modal(app: &MinImageApp) -> Element<'_, Message> {
                     text(format!("v{current_ver}  →  v{}", info.version))
                         .size(12)
                         .font(theme::mono_medium())
-                        .color(theme::EMERALD_BRIGHT)
+                        .color(p.emerald)
                 )
                 .padding([4, 10])
                 .style(theme::badge_pill(
                     Color::from_rgba(0.18, 0.68, 0.48, 0.24),
                     Color::from_rgba(0.42, 0.92, 0.72, 0.50),
-                    theme::EMERALD_BRIGHT
+                    p.emerald
                 )),
                 text(format_bytes(info.windows_x64.size_bytes))
                     .size(11.5)
                     .font(theme::mono_medium())
-                    .color(theme::TEXT_SECONDARY),
+                    .color(p.text_secondary),
                 container(
                     text("SHA-256")
                         .size(10)
                         .font(theme::mono_medium())
-                        .color(theme::SKY_ACCENT)
+                        .color(p.sapphire)
                 )
                 .padding([3, 8])
                 .style(theme::badge_pill(
                     Color::from_rgba(0.36, 0.66, 1.0, 0.18),
                     Color::from_rgba(0.46, 0.76, 1.0, 0.40),
-                    theme::SKY_ACCENT
+                    p.sapphire
                 )),
             ]
             .spacing(8)
@@ -1214,7 +1247,7 @@ fn view_update_modal(app: &MinImageApp) -> Element<'_, Message> {
                     text(date_short)
                         .size(11)
                         .font(theme::mono_medium())
-                        .color(theme::TEXT_MUTED),
+                        .color(p.text_muted),
                 );
             }
 
@@ -1224,8 +1257,8 @@ fn view_update_modal(app: &MinImageApp) -> Element<'_, Message> {
                         text(lang.t("CÓ GÌ MỚI TRONG PHIÊN BẢN NÀY", "WHAT'S NEW"))
                             .size(10)
                             .font(theme::mono_medium())
-                            .color(theme::TEXT_MUTED),
-                        text(notes).size(12.5).color(theme::TEXT_PRIMARY),
+                            .color(p.text_muted),
+                        text(notes).size(12.5).color(p.text_primary),
                     ]
                     .spacing(7)
                     .padding(Padding {
@@ -1254,8 +1287,8 @@ fn view_update_modal(app: &MinImageApp) -> Element<'_, Message> {
                             container(Space::new())
                                 .width(Length::FillPortion(fill_part))
                                 .height(Length::Fixed(6.0))
-                                .style(|_t| container::Style {
-                                    background: Some(iced::Background::Color(theme::EMERALD_BRIGHT)),
+                                .style(move |_t| container::Style {
+                                    background: Some(iced::Background::Color(p.emerald)),
                                     border: iced::Border {
                                         radius: 999.0.into(),
                                         ..Default::default()
@@ -1268,10 +1301,12 @@ fn view_update_modal(app: &MinImageApp) -> Element<'_, Message> {
                     )
                     .width(Length::Fill)
                     .height(Length::Fixed(6.0))
-                    .style(|_t| container::Style {
-                        background: Some(iced::Background::Color(Color::from_rgba(
-                            1.0, 1.0, 1.0, 0.14,
-                        ))),
+                    .style(move |_t| container::Style {
+                        background: Some(iced::Background::Color(if p.is_light {
+                            Color::from_rgba(0.11, 0.10, 0.14, 0.12)
+                        } else {
+                            Color::from_rgba(1.0, 1.0, 1.0, 0.14)
+                        })),
                         border: iced::Border {
                             radius: 999.0.into(),
                             ..Default::default()
@@ -1298,7 +1333,7 @@ fn view_update_modal(app: &MinImageApp) -> Element<'_, Message> {
                         text(stage_txt)
                             .size(11)
                             .font(theme::mono_medium())
-                            .color(theme::SKY_ACCENT),
+                            .color(p.sapphire),
                     ]
                     .spacing(6)
                     .into()
@@ -1308,7 +1343,7 @@ fn view_update_modal(app: &MinImageApp) -> Element<'_, Message> {
                     "✓ SHA-256 verified 100%. Click below for silent zero-UAC upgrade and automatic relaunch to your current photo."
                 ))
                 .size(11.5)
-                .color(theme::EMERALD_BRIGHT)
+                .color(p.emerald)
                 .into(),
                 _ => Space::new().height(0).into(),
             };
@@ -1319,8 +1354,8 @@ fn view_update_modal(app: &MinImageApp) -> Element<'_, Message> {
                 footer = footer.push(
                     button(
                         row![
-                            icons::icon(icons::EXTERNAL_LINK, 12.5, theme::TEXT_SECONDARY),
-                            text("GitHub").size(11.5).color(theme::TEXT_SECONDARY),
+                            icons::icon(icons::EXTERNAL_LINK, 12.5, p.text_secondary),
+                            text("GitHub").size(11.5).color(p.text_secondary),
                         ]
                         .spacing(5)
                         .align_y(Alignment::Center),
@@ -1336,7 +1371,7 @@ fn view_update_modal(app: &MinImageApp) -> Element<'_, Message> {
                     button(
                         text(lang.t("Bỏ qua bản này", "Skip Version"))
                             .size(11.5)
-                            .color(theme::TEXT_MUTED),
+                            .color(p.text_muted),
                     )
                     .padding([7, 10])
                     .style(theme::ghost_button(false))
@@ -1358,11 +1393,11 @@ fn view_update_modal(app: &MinImageApp) -> Element<'_, Message> {
                         .push(
                             button(
                                 row![
-                                    icons::icon(icons::DOWNLOAD, 14.0, theme::TEXT_DARK),
+                                    icons::icon(icons::DOWNLOAD, 14.0, p.text_on_cta),
                                     text(lang.t("Tải bản cập nhật", "Download Update"))
                                         .size(12.5)
                                         .font(theme::ui_semibold())
-                                        .color(theme::TEXT_DARK),
+                                        .color(p.text_on_cta),
                                 ]
                                 .spacing(7)
                                 .align_y(Alignment::Center),
@@ -1398,11 +1433,11 @@ fn view_update_modal(app: &MinImageApp) -> Element<'_, Message> {
                         .push(
                             button(
                                 row![
-                                    icons::icon(icons::REFRESH, 14.0, theme::TEXT_DARK),
+                                    icons::icon(icons::REFRESH, 14.0, p.text_on_cta),
                                     text(lang.t("Cập nhật & Khởi động lại", "Update & Restart"))
                                         .size(12.5)
                                         .font(theme::ui_semibold())
-                                        .color(theme::TEXT_DARK),
+                                        .color(p.text_on_cta),
                                 ]
                                 .spacing(7)
                                 .align_y(Alignment::Center),
@@ -1427,7 +1462,7 @@ fn view_update_modal(app: &MinImageApp) -> Element<'_, Message> {
                     "Click below to check GitHub Releases for the latest version."
                 ))
                 .size(12.5)
-                .color(theme::TEXT_SECONDARY)
+                .color(p.text_secondary)
             )
             .width(Length::Fill)
             .padding(16)
@@ -1439,7 +1474,7 @@ fn view_update_modal(app: &MinImageApp) -> Element<'_, Message> {
                     text(lang.t("Kiểm tra ngay", "Check Now"))
                         .size(12.5)
                         .font(theme::ui_semibold())
-                        .color(theme::TEXT_DARK)
+                        .color(p.text_on_cta)
                 )
                 .padding([8, 16])
                 .style(theme::luminous_white_cta)

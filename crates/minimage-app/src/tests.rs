@@ -16,7 +16,7 @@ use minimage_core::gpu::engine::{DevelopParams, MatteCompositeOptions};
 use parking_lot::Mutex;
 
 use crate::app::{camera_transform_orientation, update};
-use crate::i18n::{AppPrefs, Lang};
+use crate::i18n::{AppPrefs, Lang, ThemeMode};
 use crate::state::{
     BackendServices, BatchPreset, DockTool, Message, MinImageApp, ModalKind, OpenImageResult,
     SettingsTab, UpdateStatus,
@@ -63,6 +63,7 @@ fn make_test_app() -> MinImageApp {
         tray_available: true,
         prefs: AppPrefs {
             lang: Lang::En,
+            theme_mode: ThemeMode::Dark,
             keep_in_tray: true,
             full_bleed_cover: false,
             cache_budget_mb: 256,

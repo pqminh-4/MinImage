@@ -7,17 +7,18 @@ use crate::icons;
 use crate::state::{DockTool, Message, MinImageApp, ModalKind, UpdateStatus};
 use crate::theme;
 
-/// Minimal floating top-left brand mark, draggable top chrome, and top-right window controls.
+/// Minimal floating top-left MinLogo v2.0 mark, draggable top chrome, and top-right window controls.
 pub fn view_top_chrome(app: &MinImageApp) -> Element<'_, Message> {
     let lang = app.prefs.lang;
+    let p = theme::palette(app.is_light_mode());
 
     let brand = mouse_area(
         row![
             icons::brand_icon(20.0),
             text("MinImage")
                 .size(13.5)
-                .font(theme::ui_semibold())
-                .color(theme::TEXT_PRIMARY),
+                .font(theme::display_semibold())
+                .color(p.text_primary),
         ]
         .spacing(8)
         .align_y(Alignment::Center),
@@ -28,11 +29,11 @@ pub fn view_top_chrome(app: &MinImageApp) -> Element<'_, Message> {
     let home_btn: Element<'_, Message> = if app.has_image() || app.right_panel_open {
         button(
             row![
-                icons::icon(icons::HOME, 13.0, theme::TEXT_PRIMARY),
+                icons::icon(icons::HOME, 13.0, p.text_primary),
                 text(lang.t("Trang chủ", "Home"))
                     .size(11.5)
                     .font(theme::ui_semibold())
-                    .color(theme::TEXT_PRIMARY),
+                    .color(p.text_primary),
             ]
             .spacing(5)
             .align_y(Alignment::Center),
@@ -49,7 +50,6 @@ pub fn view_top_chrome(app: &MinImageApp) -> Element<'_, Message> {
         .spacing(10)
         .align_y(Alignment::Center);
 
-    // Subtle draggable strip across the upper empty space (strictly above Dynamic Island at y=20)
     let drag_fill = mouse_area(
         container(Space::new())
             .width(Length::Fill)
@@ -58,14 +58,20 @@ pub fn view_top_chrome(app: &MinImageApp) -> Element<'_, Message> {
     .on_press(Message::DragWindow)
     .on_double_click(Message::ToggleMaximizeWindow);
 
+    let update_fg = if p.is_light {
+        Color::WHITE
+    } else {
+        Color::from_rgb8(0xEC, 0xFD, 0xF5)
+    };
+
     let update_pill: Element<'_, Message> = match &app.update_status {
         UpdateStatus::Available(info) => button(
             row![
-                icons::icon(icons::ARROW_UP_CIRCLE, 13.0, Color::from_rgb(0.86, 1.0, 0.94)),
+                icons::icon(icons::ARROW_UP_CIRCLE, 13.0, update_fg),
                 text(format!("v{}", info.version))
                     .size(11)
                     .font(theme::mono_medium())
-                    .color(Color::from_rgb(0.92, 1.0, 0.96)),
+                    .color(update_fg),
             ]
             .spacing(5)
             .align_y(Alignment::Center),
@@ -76,11 +82,11 @@ pub fn view_top_chrome(app: &MinImageApp) -> Element<'_, Message> {
         .into(),
         UpdateStatus::Downloading { progress, .. } => button(
             row![
-                icons::icon(icons::DOWNLOAD, 12.5, theme::SKY_ACCENT),
+                icons::icon(icons::DOWNLOAD, 12.5, p.sapphire),
                 text(format!("{:.0}%", progress.percent))
                     .size(11)
                     .font(theme::mono_medium())
-                    .color(Color::WHITE),
+                    .color(p.text_primary),
             ]
             .spacing(5)
             .align_y(Alignment::Center),
@@ -91,7 +97,7 @@ pub fn view_top_chrome(app: &MinImageApp) -> Element<'_, Message> {
         .into(),
         UpdateStatus::ReadyToInstall { info, .. } => button(
             row![
-                icons::icon(icons::REFRESH, 12.5, Color::from_rgb(0.86, 1.0, 0.94)),
+                icons::icon(icons::REFRESH, 12.5, update_fg),
                 text(format!(
                     "{} v{}",
                     lang.t("Cập nhật", "Update"),
@@ -99,7 +105,7 @@ pub fn view_top_chrome(app: &MinImageApp) -> Element<'_, Message> {
                 ))
                 .size(11)
                 .font(theme::ui_semibold())
-                .color(Color::from_rgb(0.92, 1.0, 0.96)),
+                .color(update_fg),
             ]
             .spacing(5)
             .align_y(Alignment::Center),
@@ -111,35 +117,41 @@ pub fn view_top_chrome(app: &MinImageApp) -> Element<'_, Message> {
         _ => Space::new().width(0).into(),
     };
 
+    let theme_icon = if p.is_light { icons::MOON } else { icons::SUN };
+
     let win_controls = row![
         update_pill,
-        button(icons::icon(icons::SEARCH, 14.0, theme::TEXT_SECONDARY))
+        button(icons::icon(icons::SEARCH, 14.0, p.text_secondary))
             .padding([5, 7])
             .style(theme::ghost_button(false))
             .on_press(Message::OpenModal(ModalKind::CommandPalette)),
+        button(icons::icon(theme_icon, 14.0, p.amber))
+            .padding([5, 7])
+            .style(theme::ghost_button(false))
+            .on_press(Message::ToggleThemeMode),
         button(
             text(lang.code())
                 .size(11)
                 .font(theme::mono_medium())
-                .color(theme::TEXT_SECONDARY)
+                .color(p.text_secondary)
         )
         .padding([4, 7])
         .style(theme::ghost_button(false))
         .on_press(Message::ToggleLanguage),
-        button(icons::icon(icons::SETTINGS, 14.5, theme::TEXT_SECONDARY))
+        button(icons::icon(icons::SETTINGS, 14.5, p.text_secondary))
             .padding([5, 7])
             .style(theme::ghost_button(app.modal == Some(ModalKind::Settings)))
             .on_press(Message::OpenModal(ModalKind::Settings)),
         Space::new().width(6),
-        button(icons::icon(icons::WIN_MIN, 13.0, theme::TEXT_PRIMARY))
+        button(icons::icon(icons::WIN_MIN, 13.0, p.text_primary))
             .padding([6, 9])
             .style(theme::ghost_button(false))
             .on_press(Message::MinimizeWindow),
-        button(icons::icon(icons::WIN_MAX, 12.5, theme::TEXT_PRIMARY))
+        button(icons::icon(icons::WIN_MAX, 12.5, p.text_primary))
             .padding([6, 9])
             .style(theme::ghost_button(false))
             .on_press(Message::ToggleMaximizeWindow),
-        button(icons::icon(icons::WIN_CLOSE, 13.0, theme::TEXT_PRIMARY))
+        button(icons::icon(icons::WIN_CLOSE, 13.0, p.text_primary))
             .padding([6, 9])
             .style(theme::window_close_button)
             .on_press(Message::CloseWindowRequested),
@@ -163,7 +175,7 @@ pub fn view_top_chrome(app: &MinImageApp) -> Element<'_, Message> {
     .into()
 }
 
-/// Top-Center Dynamic Island (`FILENAME · 4.8 ms · 120 FPS · DirectML`) aligned pixel-for-pixel
+/// Top-Center Telemetry Pill (`FILENAME · 4.8 ms · 120 FPS · DX12`) aligned pixel-for-pixel
 /// over `glass_regions[0]`.
 pub fn view_dynamic_island(app: &MinImageApp) -> Option<Element<'_, Message>> {
     if !app.has_image() && !app.batch_busy && !app.ai_busy && !app.is_decoding {
@@ -172,12 +184,13 @@ pub fn view_dynamic_island(app: &MinImageApp) -> Option<Element<'_, Message>> {
 
     let m = app.layout_metrics();
     let lang = app.prefs.lang;
+    let p = theme::palette(app.is_light_mode());
 
     let content: Element<'_, Message> = if app.ai_busy {
         let pct = app
             .ai_progress
             .as_ref()
-            .map(|p| format!("{:.0}%", p.percent))
+            .map(|pr| format!("{:.0}%", pr.percent))
             .unwrap_or_else(|| "...".to_string());
         let provider = if app.ai_provider_badge.is_empty() {
             "ONNX"
@@ -185,7 +198,7 @@ pub fn view_dynamic_island(app: &MinImageApp) -> Option<Element<'_, Message>> {
             &app.ai_provider_badge
         };
         row![
-            icons::icon(icons::SPARKLES, 14.0, theme::SKY_ACCENT),
+            icons::icon(icons::SPARKLES, 14.0, p.plum),
             text(format!(
                 "{} · {} · {}",
                 lang.t("Đang xử lý AI Offline", "Running Offline AI"),
@@ -194,14 +207,14 @@ pub fn view_dynamic_island(app: &MinImageApp) -> Option<Element<'_, Message>> {
             ))
             .size(12)
             .font(theme::mono_medium())
-            .color(theme::TEXT_PRIMARY),
+            .color(p.text_primary),
         ]
         .spacing(8)
         .align_y(Alignment::Center)
         .into()
     } else if app.batch_busy {
         row![
-            icons::icon(icons::LAYERS_BATCH, 14.0, theme::EMERALD_BRIGHT),
+            icons::icon(icons::LAYERS_BATCH, 14.0, p.teal),
             text(format!(
                 "{} {}/{} · Rayon",
                 lang.t("Đang nén hàng loạt", "Batch Compressing"),
@@ -210,7 +223,7 @@ pub fn view_dynamic_island(app: &MinImageApp) -> Option<Element<'_, Message>> {
             ))
             .size(12)
             .font(theme::mono_medium())
-            .color(theme::TEXT_PRIMARY),
+            .color(p.text_primary),
         ]
         .spacing(8)
         .align_y(Alignment::Center)
@@ -246,22 +259,22 @@ pub fn view_dynamic_island(app: &MinImageApp) -> Option<Element<'_, Message>> {
             text(short_name)
                 .size(12)
                 .font(theme::mono_medium())
-                .color(theme::TEXT_PRIMARY),
-            text("·").size(12).color(theme::TEXT_MUTED),
+                .color(p.text_primary),
+            text("·").size(12).color(p.text_muted),
             text(format!("{:.1} ms", frame.decode_ms))
                 .size(12)
                 .font(theme::mono_medium())
-                .color(theme::TEXT_SECONDARY),
-            text("·").size(12).color(theme::TEXT_MUTED),
+                .color(p.text_secondary),
+            text("·").size(12).color(p.text_muted),
             text(format!("{} FPS", app.estimated_fps))
                 .size(12)
                 .font(theme::mono_medium())
-                .color(theme::TEXT_SECONDARY),
-            text("·").size(12).color(theme::TEXT_MUTED),
+                .color(p.text_secondary),
+            text("·").size(12).color(p.text_muted),
             text(engine_badge)
                 .size(12)
                 .font(theme::mono_medium())
-                .color(theme::TEXT_PRIMARY),
+                .color(p.amber),
         ]
         .spacing(7)
         .align_y(Alignment::Center);
@@ -275,9 +288,9 @@ pub fn view_dynamic_island(app: &MinImageApp) -> Option<Element<'_, Message>> {
                 )
                 .padding([2, 6])
                 .style(theme::badge_pill(
-                    Color::from_rgba(0.46, 0.76, 1.0, 0.24),
-                    Color::from_rgba(0.60, 0.84, 1.0, 0.48),
-                    theme::SKY_ACCENT,
+                    p.sapphire.scale_alpha(0.16),
+                    p.sapphire.scale_alpha(0.40),
+                    p.sapphire,
                 )),
             );
         }
@@ -287,9 +300,9 @@ pub fn view_dynamic_island(app: &MinImageApp) -> Option<Element<'_, Message>> {
                 container(text("GPS").size(9.5).font(theme::mono_medium()))
                     .padding([2, 6])
                     .style(theme::badge_pill(
-                        Color::from_rgba(0.96, 0.68, 0.18, 0.28),
-                        Color::from_rgba(0.98, 0.78, 0.34, 0.55),
-                        theme::AMBER_WARN,
+                        p.amber.scale_alpha(0.18),
+                        p.amber.scale_alpha(0.42),
+                        p.amber,
                     )),
             );
         }
@@ -299,9 +312,9 @@ pub fn view_dynamic_island(app: &MinImageApp) -> Option<Element<'_, Message>> {
                 container(text("RAW+").size(9.5).font(theme::mono_medium()))
                     .padding([2, 6])
                     .style(theme::badge_pill(
-                        Color::from_rgba(0.35, 0.65, 1.0, 0.25),
-                        Color::from_rgba(0.55, 0.80, 1.0, 0.50),
-                        theme::SKY_ACCENT,
+                        p.plum.scale_alpha(0.18),
+                        p.plum.scale_alpha(0.42),
+                        p.plum,
                     )),
             );
         }
@@ -309,11 +322,11 @@ pub fn view_dynamic_island(app: &MinImageApp) -> Option<Element<'_, Message>> {
         parts.into()
     } else if app.is_decoding {
         row![
-            icons::icon(icons::PHOTO_VIEWER, 14.0, theme::SKY_ACCENT),
+            icons::icon(icons::PHOTO_VIEWER, 14.0, p.amber),
             text(lang.t("Đang giải mã ảnh...", "Decoding image..."))
                 .size(12)
                 .font(theme::mono_medium())
-                .color(theme::TEXT_PRIMARY),
+                .color(p.text_primary),
         ]
         .spacing(8)
         .align_y(Alignment::Center)
@@ -343,46 +356,42 @@ pub fn view_dynamic_island(app: &MinImageApp) -> Option<Element<'_, Message>> {
     )
 }
 
-/// Left Detached Vertical 5-Icon Crystal Dock matching Demo 3 (`Viewer`, `AI Cutout`,
-/// `AI Sharpen`, `Batch Lab`, `Privacy Shield`), aligned pixel-for-pixel over `glass_regions[1]`.
+/// Left Detached Vertical 5-Icon Studio Tool Rail with macOS Settings semantic muted hues.
 pub fn view_crystal_dock(app: &MinImageApp) -> Option<Element<'_, Message>> {
     if !app.has_image() && !app.right_panel_open {
         return None;
     }
 
     let m = app.layout_metrics();
+    let p = theme::palette(app.is_light_mode());
 
-    let items: &[(DockTool, &'static str)] = &[
-        (DockTool::Viewer, icons::PHOTO_VIEWER),
-        (DockTool::AiCutout, icons::SPARKLES),
-        (DockTool::AiSharpen, icons::PRISM_SHARPEN),
-        (DockTool::BatchLab, icons::LAYERS_BATCH),
-        (DockTool::PrivacyShield, icons::SHIELD_PRIVACY),
+    let items: &[(DockTool, &'static str, Color)] = &[
+        (DockTool::Viewer, icons::PHOTO_VIEWER, p.amber),
+        (DockTool::AiCutout, icons::SPARKLES, p.plum),
+        (DockTool::AiSharpen, icons::PRISM_SHARPEN, p.sapphire),
+        (DockTool::BatchLab, icons::LAYERS_BATCH, p.teal),
+        (DockTool::PrivacyShield, icons::SHIELD_PRIVACY, p.emerald),
     ];
 
     let mut col = column![].spacing(8).align_x(Alignment::Center);
-    for &(tool, svg_data) in items {
+    for &(tool, svg_data, accent) in items {
         let active = if app.right_panel_open {
             app.active_tool == tool
         } else {
             tool == DockTool::Viewer
         };
-        let icon_color = if active {
-            theme::TEXT_DARK
-        } else {
-            Color::from_rgba(0.95, 0.97, 1.0, 0.86)
-        };
+        let icon_color = if active { accent } else { accent.scale_alpha(0.74) };
         let btn = button(
-            container(icons::icon(svg_data, 20.0, icon_color))
+            container(icons::icon(svg_data, 19.0, icon_color))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .align_x(Alignment::Center)
                 .align_y(Alignment::Center),
         )
-        .width(Length::Fixed(40.0))
-        .height(Length::Fixed(40.0))
+        .width(Length::Fixed(38.0))
+        .height(Length::Fixed(38.0))
         .padding(0)
-        .style(theme::dock_icon_button(active))
+        .style(theme::dock_icon_button(active, accent))
         .on_press(Message::SelectDockTool(tool));
 
         col = col.push(btn);
@@ -411,8 +420,8 @@ pub fn view_crystal_dock(app: &MinImageApp) -> Option<Element<'_, Message>> {
     )
 }
 
-/// Bottom Detached Curved Glass Capsule matching Demo 3:
-/// `Fit · 100%` | Split Compare `[|]` | Emerald `Copy Clean` | `•••` (More / Filmstrip / Open)
+/// Bottom Detached Studio Control Bar:
+/// `Fit · 100%` | Split Compare | Emerald `Copy Clean` | Filmstrip | `•••`
 pub fn view_bottom_capsule(app: &MinImageApp) -> Option<Element<'_, Message>> {
     if !app.has_image() {
         return None;
@@ -420,6 +429,7 @@ pub fn view_bottom_capsule(app: &MinImageApp) -> Option<Element<'_, Message>> {
 
     let m = app.layout_metrics();
     let lang = app.prefs.lang;
+    let p = theme::palette(app.is_light_mode());
 
     let zoom_pct = app.camera.zoom_percent();
     let zoom_str = if !app.camera.is_at_fit_or_cover() {
@@ -442,12 +452,17 @@ pub fn view_bottom_capsule(app: &MinImageApp) -> Option<Element<'_, Message>> {
     };
 
     let has_neighbors = app.folder_entries.len() > 1;
+    let copy_fg = if p.is_light {
+        Color::WHITE
+    } else {
+        Color::from_rgb8(0xEC, 0xFD, 0xF5)
+    };
 
     let mut capsule_row = row![].spacing(6).align_y(Alignment::Center);
 
     if has_neighbors {
         capsule_row = capsule_row.push(
-            button(icons::icon(icons::CHEVRON_LEFT, 15.0, theme::TEXT_SECONDARY))
+            button(icons::icon(icons::CHEVRON_LEFT, 15.0, p.text_secondary))
                 .padding([6, 6])
                 .style(theme::ghost_button(false))
                 .on_press(Message::StepPhoto(-1)),
@@ -460,7 +475,7 @@ pub fn view_bottom_capsule(app: &MinImageApp) -> Option<Element<'_, Message>> {
                 text(zoom_str)
                     .size(12.5)
                     .font(theme::ui_semibold())
-                    .color(theme::TEXT_PRIMARY),
+                    .color(p.text_primary),
             )
             .padding([6, 10])
             .style(theme::ghost_button(false))
@@ -472,9 +487,9 @@ pub fn view_bottom_capsule(app: &MinImageApp) -> Option<Element<'_, Message>> {
                 icons::SPLIT_COMPARE,
                 16.0,
                 if app.split_active {
-                    Color::WHITE
+                    p.amber
                 } else {
-                    theme::TEXT_SECONDARY
+                    p.text_secondary
                 },
             ))
             .padding([7, 9])
@@ -484,11 +499,11 @@ pub fn view_bottom_capsule(app: &MinImageApp) -> Option<Element<'_, Message>> {
         .push(
             button(
                 row![
-                    icons::icon(icons::COPY_CLEAN, 14.5, Color::from_rgb(0.86, 1.0, 0.94)),
+                    icons::icon(icons::COPY_CLEAN, 14.5, copy_fg),
                     text(lang.t("Copy Sạch", "Copy Clean"))
                         .size(12.5)
                         .font(theme::ui_semibold())
-                        .color(Color::from_rgb(0.92, 1.0, 0.96)),
+                        .color(copy_fg),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
@@ -502,9 +517,9 @@ pub fn view_bottom_capsule(app: &MinImageApp) -> Option<Element<'_, Message>> {
                 icons::FILMSTRIP,
                 15.0,
                 if app.show_filmstrip {
-                    Color::WHITE
+                    p.amber
                 } else {
-                    theme::TEXT_SECONDARY
+                    p.text_secondary
                 },
             ))
             .padding([7, 8])
@@ -516,9 +531,9 @@ pub fn view_bottom_capsule(app: &MinImageApp) -> Option<Element<'_, Message>> {
                 icons::MORE_DOTS,
                 16.0,
                 if app.show_more_popover {
-                    Color::WHITE
+                    p.text_primary
                 } else {
-                    theme::TEXT_SECONDARY
+                    p.text_secondary
                 },
             ))
             .padding([7, 8])
@@ -528,7 +543,7 @@ pub fn view_bottom_capsule(app: &MinImageApp) -> Option<Element<'_, Message>> {
 
     if has_neighbors {
         capsule_row = capsule_row.push(
-            button(icons::icon(icons::CHEVRON_RIGHT, 15.0, theme::TEXT_SECONDARY))
+            button(icons::icon(icons::CHEVRON_RIGHT, 15.0, p.text_secondary))
                 .padding([6, 6])
                 .style(theme::ghost_button(false))
                 .on_press(Message::StepPhoto(1)),
@@ -589,15 +604,15 @@ pub fn view_split_badges(app: &MinImageApp) -> Option<Element<'_, Message>> {
         .padding([4, 10])
         .style(theme::badge_pill(
             tint,
-            Color::from_rgba(1.0, 1.0, 1.0, 0.28),
+            Color::from_rgba(1.0, 1.0, 1.0, 0.24),
             Color::WHITE,
         ))
     };
 
     let bar = row![
-        make_pill(before_label, Color::from_rgba(0.06, 0.09, 0.14, 0.72)),
+        make_pill(before_label, Color::from_rgba(0.10, 0.10, 0.13, 0.84)),
         Space::new().width(Length::Fill),
-        make_pill(after_label, Color::from_rgba(0.14, 0.44, 0.36, 0.74)),
+        make_pill(after_label, Color::from_rgba(0.12, 0.44, 0.34, 0.86)),
     ]
     .width(Length::Fill)
     .align_y(Alignment::Center);
@@ -623,12 +638,13 @@ pub fn view_more_popover(app: &MinImageApp) -> Option<Element<'_, Message>> {
 
     let lang = app.prefs.lang;
     let m = app.layout_metrics();
+    let p = theme::palette(app.is_light_mode());
 
     let action_btn = |svg: &'static str, label: &'static str, msg: Message| {
         button(
             row![
-                icons::icon(svg, 14.0, theme::TEXT_SECONDARY),
-                text(label).size(12.5).color(theme::TEXT_PRIMARY),
+                icons::icon(svg, 14.0, p.text_secondary),
+                text(label).size(12.5).color(p.text_primary),
             ]
             .spacing(9)
             .align_y(Alignment::Center),
@@ -688,6 +704,7 @@ pub fn view_filmstrip(app: &MinImageApp) -> Option<Element<'_, Message>> {
     }
 
     let m = app.layout_metrics();
+    let p = theme::palette(app.is_light_mode());
     let total = app.folder_entries.len();
     let window_start = app.folder_index.saturating_sub(18);
     let window_end = (window_start + 36).min(total);
@@ -708,7 +725,7 @@ pub fn view_filmstrip(app: &MinImageApp) -> Option<Element<'_, Message>> {
                 text(&entry.extension)
                     .size(10)
                     .font(theme::mono_medium())
-                    .color(theme::TEXT_MUTED),
+                    .color(p.text_muted),
             )
             .width(Length::Fixed(64.0))
             .height(Length::Fixed(52.0))
@@ -758,14 +775,11 @@ pub fn view_filmstrip(app: &MinImageApp) -> Option<Element<'_, Message>> {
     )
 }
 
-/// Floating subtle toast banner in upper-center below Dynamic Island.
+/// Floating subtle toast banner in upper-center below Telemetry Pill.
 pub fn view_toast(app: &MinImageApp) -> Option<Element<'_, Message>> {
     let toast = app.toast.as_ref()?;
-    let accent = if toast.is_error {
-        theme::ROSE_DANGER
-    } else {
-        theme::EMERALD_BRIGHT
-    };
+    let p = theme::palette(app.is_light_mode());
+    let accent = if toast.is_error { p.rose } else { p.emerald };
 
     let pill = button(
         container(
@@ -779,7 +793,7 @@ pub fn view_toast(app: &MinImageApp) -> Option<Element<'_, Message>> {
                     13.0,
                     accent
                 ),
-                text(&toast.message).size(12).color(theme::TEXT_PRIMARY),
+                text(&toast.message).size(12).color(p.text_primary),
             ]
             .spacing(8)
             .align_y(Alignment::Center),

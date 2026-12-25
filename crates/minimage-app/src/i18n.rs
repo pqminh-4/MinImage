@@ -34,10 +34,34 @@ impl Lang {
     }
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeMode {
+    /// Optically neutral Photographic Darkroom (default for accurate photo grading)
+    #[default]
+    Dark,
+    /// Warm Gallery Porcelain Light
+    Light,
+}
+
+impl ThemeMode {
+    pub fn toggle(self) -> Self {
+        match self {
+            Self::Dark => Self::Light,
+            Self::Light => Self::Dark,
+        }
+    }
+
+    pub fn is_light(self) -> bool {
+        matches!(self, Self::Light)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppPrefs {
     pub lang: Lang,
+    pub theme_mode: ThemeMode,
     pub cache_budget_mb: usize,
     pub keep_in_tray: bool,
     pub full_bleed_cover: bool,
@@ -52,6 +76,7 @@ impl Default for AppPrefs {
     fn default() -> Self {
         Self {
             lang: Lang::Vi,
+            theme_mode: ThemeMode::Dark,
             cache_budget_mb: 768,
             keep_in_tray: true,
             full_bleed_cover: false,

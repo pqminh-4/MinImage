@@ -1,7 +1,10 @@
+use iced::widget::image as iced_image;
 use iced::widget::svg::{self, Handle};
-use iced::{Color, Length};
+use iced::{Color, ContentFit, Element, Length};
 
-/// Thin-stroke 1.5px vector icon helper for Aero Prism VisionOS UI.
+const BRAND_LOGO_PNG: &[u8] = include_bytes!("../../../assets/icons/128x128.png");
+
+/// Thin-stroke 1.6px vector icon helper for Crafted Studio UI.
 pub fn icon<'a>(svg_str: &'static str, size: f32, color: Color) -> svg::Svg<'a> {
     svg::Svg::new(Handle::from_memory(svg_str.as_bytes()))
         .width(Length::Fixed(size))
@@ -9,28 +12,22 @@ pub fn icon<'a>(svg_str: &'static str, size: f32, color: Color) -> svg::Svg<'a> 
         .style(move |_theme, _status| svg::Style { color: Some(color) })
 }
 
-/// Brand icon rendered with its own full gradient colors (Obsidian Aperture crystal mark).
-pub fn brand_icon<'a>(size: f32) -> svg::Svg<'a> {
-    svg::Svg::new(Handle::from_memory(BRAND_MARK.as_bytes()))
+/// Official MinLogo v2.0 brand mark for MinImage.
+pub fn brand_icon<'a, Message: 'a>(size: f32) -> Element<'a, Message> {
+    iced_image::Image::new(iced_image::Handle::from_bytes(BRAND_LOGO_PNG))
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
+        .content_fit(ContentFit::Contain)
+        .into()
 }
 
-pub const BRAND_MARK: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#3B82F6"/>
-      <stop offset="52%" stop-color="#6366F1"/>
-      <stop offset="100%" stop-color="#1E293B"/>
-    </linearGradient>
-    <linearGradient id="prism" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="100%" stop-color="#BAE6FD"/>
-    </linearGradient>
-  </defs>
-  <rect x="1.5" y="1.5" width="29" height="29" rx="8" fill="url(#bg)" stroke="rgba(255,255,255,0.45)" stroke-width="1.2"/>
-  <path d="M16 7.5 L24 22.5 L8 22.5 Z" fill="none" stroke="url(#prism)" stroke-width="2" stroke-linejoin="round"/>
-  <circle cx="16" cy="17.2" r="2.7" fill="#FFFFFF"/>
+pub const SUN: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="12" cy="12" r="4"/>
+  <path d="M12 2.5v2M12 19.5v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2.5 12h2M19.5 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+</svg>"##;
+
+pub const MOON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a6.7 6.7 0 0 0 11 11z"/>
 </svg>"##;
 
 pub const PHOTO_VIEWER: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
