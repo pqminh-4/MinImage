@@ -1,7 +1,6 @@
 // Prevents console window on Windows release builds
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod sfx;
 mod ui;
 mod win_ops;
 
@@ -19,10 +18,12 @@ use iced::{
 
 use crate::ui::{backdrop::AeroBackdropCanvas, icons, theme};
 use crate::win_ops::{
-    default_install_dir, detect_existing_install, detect_system_prefers_vi, format_bytes,
-    launch_minimage, measure_dir_bytes, open_windows_default_apps, parse_current_cli,
-    perform_install, perform_uninstall, query_free_disk_bytes, schedule_self_delete,
-    user_data_dir, CliConfig, ExistingInstall, InstallConfig, InstallProgressUpdate,
+    default_install_dir, detect_existing_install, detect_system_prefers_vi,
+    estimate_required_install_bytes, format_bytes, launch_minimage, measure_dir_bytes,
+    open_windows_default_apps, parse_current_cli, perform_install, perform_uninstall,
+    query_free_disk_bytes, reclaimable_install_bytes, schedule_self_delete, user_data_dir,
+    validate_free_disk_space, CliConfig, ExistingInstall, InstallConfig, InstallProgressUpdate,
+    MIN_REQUIRED_INSTALL_BYTES,
 };
 
 const WIN_WIDTH: f32 = 590.0;
@@ -110,6 +111,8 @@ struct InstallerApp {
     show_customize: bool,
     install_dir: PathBuf,
     free_disk_bytes: Option<u64>,
+    reclaimable_disk_bytes: u64,
+    required_disk_bytes: u64,
     existing: Option<ExistingInstall>,
     create_desktop_shortcut: bool,
     add_context_menu: bool,
@@ -155,6 +158,11 @@ fn boot() -> (InstallerApp, Task<Message>) {
     };
 
     let free_disk_bytes = query_free_disk_bytes(&install_dir);
+    let reclaimable_disk_bytes = reclaimable_install_bytes(&install_dir);
+    let required_disk_bytes = std::env::current_exe()
+        .ok()
+        .map(|p| estimate_required_install_bytes(&p))
+        .unwrap_or(MIN_REQUIRED_INSTALL_BYTES);
     let user_data_bytes = measure_dir_bytes(&user_data_dir());
 
     let mut screen = if cli.uninstall {
@@ -193,6 +201,8 @@ fn boot() -> (InstallerApp, Task<Message>) {
         show_customize,
         install_dir,
         free_disk_bytes,
+        reclaimable_disk_bytes,
+        required_disk_bytes,
         existing,
         create_desktop_shortcut: true,
         add_context_menu: true,
@@ -307,6 +317,7 @@ fn update(app: &mut InstallerApp, msg: Message) -> Task<Message> {
                     dir
                 };
                 app.free_disk_bytes = query_free_disk_bytes(&final_dir);
+                app.reclaimable_disk_bytes = reclaimable_install_bytes(&final_dir);
                 app.install_dir = final_dir;
             }
             Task::none()
@@ -328,6 +339,17 @@ fn update(app: &mut InstallerApp, msg: Message) -> Task<Message> {
             Task::none()
         }
         Message::StartInstall => {
+            let reclaimable = reclaimable_install_bytes(&app.install_dir);
+            if let Err(err) = validate_free_disk_space(
+                app.free_disk_bytes,
+                reclaimable,
+                app.required_disk_bytes,
+                &app.install_dir,
+            ) {
+                app.screen = Screen::Error(err);
+                return Task::none();
+            }
+
             app.screen = Screen::Installing;
             app.show_customize = false;
             app.progress = 0.03;
@@ -667,18 +689,60 @@ fn view_express(app: &InstallerApp) -> Element<'_, Message> {
         );
     }
 
+    let low_disk = validate_free_disk_space(
+        app.free_disk_bytes,
+        app.reclaimable_disk_bytes,
+        app.required_disk_bytes,
+        &app.install_dir,
+    )
+    .is_err();
+
+    if low_disk {
+        let free_label = app
+            .free_disk_bytes
+            .map(format_bytes)
+            .unwrap_or_else(|| "0 B".to_string());
+        let warn_txt = format!(
+            "{} ({}: {}, {}: ~{})",
+            lang.t(
+                "Không đủ dung lượng đĩa trống — hãy giải phóng bộ nhớ hoặc chọn ổ khác",
+                "Insufficient free disk space — free up space or choose another folder"
+            ),
+            lang.t("còn trống", "available"),
+            free_label,
+            lang.t("cần", "needs"),
+            format_bytes(app.required_disk_bytes),
+        );
+        body = body.push(
+            container(text(warn_txt).size(11.5).color(theme::ROSE_DANGER))
+                .width(Length::Fill)
+                .padding([8, 12])
+                .style(theme::badge_pill(
+                    Color::from_rgba(0.88, 0.24, 0.32, 0.16),
+                    Color::from_rgba(0.96, 0.42, 0.48, 0.45),
+                    theme::ROSE_DANGER,
+                )),
+        );
+    }
+
     if app.show_customize {
+        let req_label = format_bytes(app.required_disk_bytes);
         let free_str = app
             .free_disk_bytes
             .map(|b| {
                 format!(
-                    "{}: {} ({} ~75 MB)",
+                    "{}: {} ({} ~{req_label})",
                     lang.t("Ổ đĩa còn trống", "Free disk space"),
                     format_bytes(b),
                     lang.t("cần", "needs")
                 )
             })
-            .unwrap_or_else(|| lang.t("Cần ~75 MB dung lượng trống", "Requires ~75 MB free space").to_string());
+            .unwrap_or_else(|| {
+                format!(
+                    "{} ~{req_label}",
+                    lang.t("Cần dung lượng trống", "Requires free space")
+                )
+            });
 
         let path_display = app.install_dir.to_string_lossy().to_string();
 
@@ -693,7 +757,11 @@ fn view_express(app: &InstallerApp) -> Element<'_, Message> {
                     text(free_str)
                         .size(10.5)
                         .font(theme::mono_medium())
-                        .color(theme::TEXT_MUTED),
+                        .color(if low_disk {
+                            theme::ROSE_DANGER
+                        } else {
+                            theme::TEXT_MUTED
+                        }),
                 ],
                 row![
                     container(
@@ -816,7 +884,7 @@ fn view_express(app: &InstallerApp) -> Element<'_, Message> {
         .width(Length::Fill)
         .padding([11, 20])
         .style(theme::luminous_white_cta)
-        .on_press(Message::StartInstall),
+        .on_press_maybe((!low_disk).then_some(Message::StartInstall)),
     ]
     .align_y(Alignment::Center);
 

@@ -15,8 +15,8 @@ use crate::theme;
 use crate::views::backdrop_thumbs::{BackdropThumbCanvas, BackdropVisual};
 use crate::views::histogram::HistogramCanvas;
 
-/// Detached Right VisionOS Floating Card (`glass_regions[2]`) switching cleanly between
-/// Offline AI Studio (Demo 3 flagship), Inspector & DX12 Develop, Batch Lab, and Privacy Shield.
+/// Detached Right Floating Studio Card (`glass_regions[2]`) switching cleanly between
+/// Offline AI Studio, Inspector & DX12 Develop, Batch Lab, and Privacy Shield.
 pub fn view_right_card(app: &MinImageApp) -> Option<Element<'_, Message>> {
     if !app.right_panel_open || app.modal.is_some() {
         return None;
@@ -574,7 +574,7 @@ fn view_inspector_develop_card(app: &MinImageApp) -> Element<'_, Message> {
 
     let mut scroll_col = column![].spacing(12).padding(Padding {
         top: 0.0,
-        right: 6.0,
+        right: 12.0,
         bottom: 6.0,
         left: 0.0,
     });
@@ -804,6 +804,9 @@ fn view_inspector_develop_card(app: &MinImageApp) -> Element<'_, Message> {
     column![
         header,
         scrollable(scroll_col)
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new().width(4).scroller_width(4),
+            ))
             .height(Length::Fill)
             .style(theme::glass_scrollable),
     ]
@@ -926,8 +929,13 @@ fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
     .spacing(8);
 
     if !app.batch_files.is_empty() {
-        let mut items_col = column![].spacing(3);
-        for (i, fp) in app.batch_files.iter().take(8).enumerate() {
+        let mut items_col = column![].spacing(3).padding(Padding {
+            top: 0.0,
+            right: 8.0,
+            bottom: 0.0,
+            left: 0.0,
+        });
+        for (i, fp) in app.batch_files.iter().enumerate() {
             let fname = fp
                 .file_name()
                 .and_then(|s| s.to_str())
@@ -949,18 +957,18 @@ fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
                 .align_y(Alignment::Center),
             );
         }
-        if app.batch_files.len() > 8 {
-            items_col = items_col.push(
-                text(format!(
-                    "+{} {}",
-                    app.batch_files.len() - 8,
-                    lang.t("ảnh nữa...", "more files...")
-                ))
-                .size(10.5)
-                .color(p.text_muted),
+        if app.batch_files.len() > 5 {
+            queue_card = queue_card.push(
+                scrollable(items_col)
+                    .direction(scrollable::Direction::Vertical(
+                        scrollable::Scrollbar::new().width(4).scroller_width(4),
+                    ))
+                    .height(Length::Fixed(132.0))
+                    .style(theme::glass_scrollable),
             );
+        } else {
+            queue_card = queue_card.push(items_col);
         }
-        queue_card = queue_card.push(items_col);
     }
 
     let mut scroll_col = column![
@@ -990,7 +998,7 @@ fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
     .spacing(9)
     .padding(Padding {
         top: 0.0,
-        right: 6.0,
+        right: 12.0,
         bottom: 4.0,
         left: 0.0,
     });
@@ -1001,7 +1009,8 @@ fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
                 .label(lang.t("Nén không mất dữ liệu (Lossless)", "Lossless compression"))
                 .on_toggle(Message::BatchToggleLossless)
                 .text_size(11.5)
-                .size(15),
+                .size(15)
+                .style(theme::studio_checkbox),
         );
     }
 
@@ -1044,28 +1053,32 @@ fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
                 .label(lang.t("Xóa sạch EXIF & GPS khi nén", "Strip all EXIF & GPS metadata"))
                 .on_toggle(Message::BatchToggleStripMetadata)
                 .text_size(11.5)
-                .size(15),
+                .size(15)
+                .style(theme::studio_checkbox),
         )
         .push(
             checkbox(app.batch_full_raw)
                 .label(lang.t("Giải mã RAW đầy đủ Stage-2", "Full RAW Stage-2 demosaic"))
                 .on_toggle(Message::BatchToggleFullRaw)
                 .text_size(11.5)
-                .size(15),
+                .size(15)
+                .style(theme::studio_checkbox),
         )
         .push(
             checkbox(app.batch_recursive)
                 .label(lang.t("Quét cả thư mục con khi + Thư mục", "Scan subfolders on + Folder"))
                 .on_toggle(Message::BatchToggleRecursive)
                 .text_size(11.5)
-                .size(15),
+                .size(15)
+                .style(theme::studio_checkbox),
         )
         .push(
             checkbox(app.batch_overwrite)
                 .label(lang.t("Cho phép ghi đè file trùng tên", "Overwrite existing output files"))
                 .on_toggle(Message::BatchToggleOverwrite)
                 .text_size(11.5)
-                .size(15),
+                .size(15)
+                .style(theme::studio_checkbox),
         )
         .push(
             row![
@@ -1263,7 +1276,7 @@ fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
 
     let mut col = column![].spacing(10).padding(Padding {
         top: 0.0,
-        right: 6.0,
+        right: 12.0,
         bottom: 4.0,
         left: 0.0,
     });
@@ -1354,12 +1367,13 @@ fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
         .spacing(6);
 
         if !md.all_tags.is_empty() {
+            let tag_count = md.all_tags.len();
             audit_col = audit_col.push(
                 button(
                     text(if app.privacy_show_tags {
-                        lang.t("Ẩn danh sách thẻ EXIF", "Hide EXIF Tag List")
+                        format!("{} ({tag_count})", lang.t("Ẩn danh sách thẻ EXIF", "Hide EXIF Tag List"))
                     } else {
-                        lang.t("Xem chi tiết thẻ EXIF", "Inspect EXIF Tags")
+                        format!("{} ({tag_count})", lang.t("Xem chi tiết thẻ EXIF", "Inspect EXIF Tags"))
                     })
                     .size(11),
                 )
@@ -1368,21 +1382,25 @@ fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
                 .on_press(Message::PrivacyToggleShowTags),
             );
             if app.privacy_show_tags {
-                let mut tags_col = column![].spacing(3);
-                for entry in md.all_tags.iter().take(24) {
+                let mut tags_col = column![].spacing(5).padding(Padding {
+                    top: 2.0,
+                    right: 8.0,
+                    bottom: 2.0,
+                    left: 0.0,
+                });
+                for entry in &md.all_tags {
                     tags_col = tags_col.push(
-                        row![
+                        column![
                             text(entry.tag.clone())
-                                .size(10)
+                                .size(9.5)
                                 .font(theme::mono_medium())
                                 .color(if entry.is_sensitive {
                                     p.amber
                                 } else {
                                     p.text_muted
                                 }),
-                            Space::new().width(Length::Fill),
-                            text(entry.value.chars().take(24).collect::<String>())
-                                .size(10)
+                            text(entry.value.clone())
+                                .size(10.5)
                                 .font(theme::mono_medium())
                                 .color(if entry.is_sensitive {
                                     p.amber
@@ -1390,10 +1408,21 @@ fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
                                     p.text_primary
                                 }),
                         ]
-                        .spacing(6),
+                        .spacing(1),
                     );
                 }
-                audit_col = audit_col.push(tags_col);
+                if tag_count > 6 {
+                    audit_col = audit_col.push(
+                        scrollable(tags_col)
+                            .direction(scrollable::Direction::Vertical(
+                                scrollable::Scrollbar::new().width(4).scroller_width(4),
+                            ))
+                            .height(Length::Fixed(190.0))
+                            .style(theme::glass_scrollable),
+                    );
+                } else {
+                    audit_col = audit_col.push(tags_col);
+                }
             }
         }
 
@@ -1426,14 +1455,6 @@ fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
                 .width(Length::Fill)
                 .padding(12)
                 .style(theme::inner_glass_card),
-        );
-
-        col = col.push(
-            checkbox(app.privacy_preserve_icc)
-                .label(lang.t("Giữ nguyên hồ sơ màu ICC", "Preserve ICC color profile"))
-                .on_toggle(Message::PrivacyTogglePreserveIcc)
-                .text_size(11.5)
-                .size(15),
         );
 
         col = col.push(
@@ -1470,6 +1491,16 @@ fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
         );
     }
 
+    // Shared ICC profile option — ALWAYS available (both when viewing a photo AND from Home for Bulk Scrubber)
+    col = col.push(
+        checkbox(app.privacy_preserve_icc)
+            .label(lang.t("Giữ nguyên hồ sơ màu ICC", "Preserve ICC color profile"))
+            .on_toggle(Message::PrivacyTogglePreserveIcc)
+            .text_size(11.5)
+            .size(15)
+            .style(theme::studio_checkbox),
+    );
+
     // Bulk multi-file lossless EXIF/GPS scrubber
     let ok_count = app
         .privacy_bulk_results
@@ -1482,11 +1513,26 @@ fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
         .filter(|r| r.is_err())
         .count();
 
-    let mut bulk_card = column![
+    let mut bulk_header = row![
         text(lang.t("XÓA EXIF HÀNG LOẠT (RAYON)", "BULK PRIVACY SCRUBBER"))
             .size(10)
             .font(theme::mono_medium())
             .color(p.text_muted),
+        Space::new().width(Length::Fill),
+    ]
+    .align_y(Alignment::Center);
+
+    if !app.privacy_bulk_files.is_empty() {
+        bulk_header = bulk_header.push(
+            button(text("×").size(11))
+                .padding([2, 7])
+                .style(theme::danger_glass_button)
+                .on_press(Message::PrivacyClearFiles),
+        );
+    }
+
+    let mut bulk_card = column![
+        bulk_header,
         text(format!(
             "{} {}",
             app.privacy_bulk_files.len(),
@@ -1494,28 +1540,78 @@ fn view_privacy_shield_card(app: &MinImageApp) -> Element<'_, Message> {
         ))
         .size(12)
         .color(p.text_primary),
-        checkbox(app.privacy_bulk_overwrite)
-            .label(lang.t("Ghi đè trực tiếp trên file gốc", "Overwrite original files in-place"))
-            .on_toggle(Message::PrivacyToggleBulkOverwrite)
-            .text_size(11)
-            .size(14),
-        row![
-            button(text(lang.t("Chọn ảnh...", "Pick Files...")).size(11.5))
-                .padding([7, 11])
-                .style(theme::glass_chip_button(false))
-                .on_press(Message::PrivacyPickFilesDialog),
-            button(text(lang.t("Xóa sạch tất cả", "Scrub All")).size(11.5))
-                .width(Length::Fill)
-                .padding([7, 11])
-                .style(theme::emerald_glass_pill)
-                .on_press_maybe(
-                    (!app.privacy_bulk_files.is_empty() && !app.privacy_busy)
-                        .then_some(Message::PrivacyRunBulk)
-                ),
-        ]
-        .spacing(6),
     ]
     .spacing(8);
+
+    if !app.privacy_bulk_files.is_empty() {
+        let mut bulk_items = column![].spacing(3).padding(Padding {
+            top: 0.0,
+            right: 8.0,
+            bottom: 0.0,
+            left: 0.0,
+        });
+        for (i, fp) in app.privacy_bulk_files.iter().enumerate() {
+            let fname = fp
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("file")
+                .to_string();
+            bulk_items = bulk_items.push(
+                row![
+                    text(fname)
+                        .size(11)
+                        .font(theme::mono_medium())
+                        .color(p.text_secondary)
+                        .width(Length::Fill),
+                    button(text("×").size(10.5).color(p.text_muted))
+                        .padding([1, 5])
+                        .style(theme::ghost_button(false))
+                        .on_press(Message::PrivacyRemoveFile(i)),
+                ]
+                .spacing(4)
+                .align_y(Alignment::Center),
+            );
+        }
+        if app.privacy_bulk_files.len() > 5 {
+            bulk_card = bulk_card.push(
+                scrollable(bulk_items)
+                    .direction(scrollable::Direction::Vertical(
+                        scrollable::Scrollbar::new().width(4).scroller_width(4),
+                    ))
+                    .height(Length::Fixed(124.0))
+                    .style(theme::glass_scrollable),
+            );
+        } else {
+            bulk_card = bulk_card.push(bulk_items);
+        }
+    }
+
+    bulk_card = bulk_card
+        .push(
+            checkbox(app.privacy_bulk_overwrite)
+                .label(lang.t("Ghi đè trực tiếp trên file gốc", "Overwrite original files in-place"))
+                .on_toggle(Message::PrivacyToggleBulkOverwrite)
+                .text_size(11)
+                .size(14)
+                .style(theme::studio_checkbox),
+        )
+        .push(
+            row![
+                button(text(lang.t("Chọn ảnh...", "Pick Files...")).size(11.5))
+                    .padding([7, 11])
+                    .style(theme::glass_chip_button(false))
+                    .on_press(Message::PrivacyPickFilesDialog),
+                button(text(lang.t("Xóa sạch tất cả", "Scrub All")).size(11.5))
+                    .width(Length::Fill)
+                    .padding([7, 11])
+                    .style(theme::emerald_glass_pill)
+                    .on_press_maybe(
+                        (!app.privacy_bulk_files.is_empty() && !app.privacy_busy)
+                            .then_some(Message::PrivacyRunBulk)
+                    ),
+            ]
+            .spacing(6),
+        );
 
     if !app.privacy_bulk_results.is_empty() {
         bulk_card = bulk_card.push(

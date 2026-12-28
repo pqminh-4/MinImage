@@ -65,7 +65,7 @@ mod win_pipe {
     }
 
     /// Sends a graceful shutdown request (`__EXIT__`) to any running primary MinImage instance
-    /// (used by `minimage.exe --quit` in the NSIS installer before replacing binaries).
+    /// (used by `minimage.exe --quit` in the SFX installer before replacing binaries).
     pub fn send_quit_to_primary() -> bool {
         send_raw_payload("__EXIT__")
     }

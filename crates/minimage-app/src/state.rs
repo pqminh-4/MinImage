@@ -28,7 +28,7 @@ use crate::i18n::AppPrefs;
 use crate::viewport::camera::SpringCamera;
 use crate::viewport::shader_widget::{GlassRegion, ViewportEvent};
 
-/// 5-icon detached left crystal dock matching Demo 3 (Aero Prism).
+/// 5-icon detached left studio tool dock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DockTool {
     Viewer,
@@ -184,6 +184,7 @@ pub enum Message {
     GpuReady(GpuEngineInfo),
     AssocReportLoaded(Result<FileAssociationReport, String>),
     AiModelsLoaded(Vec<AiModelStatus>),
+    RecentFilesVerified(Vec<PathBuf>),
 
     // Viewport interaction
     Viewport(ViewportEvent),
@@ -304,6 +305,8 @@ pub enum Message {
     ScrubCurrentDone(u64, PathBuf, Result<ScrubResult, String>),
     PrivacyPickFilesDialog,
     PrivacyFilesPicked(Vec<PathBuf>),
+    PrivacyRemoveFile(usize),
+    PrivacyClearFiles,
     PrivacyTogglePreserveIcc(bool),
     PrivacyToggleBulkOverwrite(bool),
     PrivacyToggleShowTags,
@@ -335,7 +338,7 @@ pub enum Message {
     DismissToast,
     ToastExpired(u64),
 
-    // Auto-Updater (GitHub Releases + latest.json + Silent NSIS)
+    // Auto-Updater (GitHub Releases + latest.json + Silent SFX)
     AutoCheckUpdateTrigger,
     CheckForUpdatesManual,
     UpdateCheckFinished {
@@ -355,7 +358,7 @@ pub enum Message {
     QaScreenshotCaptured(window::Screenshot),
 }
 
-/// Exact logical geometry for all floating VisionOS panels (shared by WGSL frosted glass & Iced layout).
+/// Exact logical geometry for all floating frosted-glass panels (shared by WGSL shader & Iced layout).
 #[derive(Debug, Clone, Copy)]
 pub struct AeroLayoutMetrics {
     pub win_w: f32,
@@ -386,6 +389,7 @@ pub struct MinImageApp {
     pub is_fullscreen: bool,
     pub tray_available: bool,
     pub prefs: AppPrefs,
+    pub recent_verified: Vec<PathBuf>,
     pub started_at: Instant,
     pub last_tick_at: Option<Instant>,
     pub estimated_fps: u32,

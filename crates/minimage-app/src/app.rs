@@ -119,6 +119,7 @@ pub fn boot() -> (MinImageApp, Task<Message>) {
         win_size: (1380.0, 860.0),
         is_fullscreen: false,
         tray_available: launch.tray_available,
+        recent_verified: Vec::new(),
         prefs,
         started_at: Instant::now(),
         last_tick_at: None,
@@ -273,6 +274,10 @@ pub fn boot() -> (MinImageApp, Task<Message>) {
     ];
 
     let mut app = app;
+
+    if !app.prefs.recent_files.is_empty() {
+        startup_tasks.push(spawn_verify_recent_files(app.prefs.recent_files.clone()));
+    }
 
     if let Some(path) = launch.initial_image {
         startup_tasks.push(Task::done(Message::OpenPath(path)));
@@ -496,7 +501,7 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
         }
         Message::GoHome => {
             reset_to_home(app, false);
-            Task::none()
+            spawn_verify_recent_files(app.prefs.recent_files.clone())
         }
         Message::CloseWindowRequested => {
             // Truly hide to System Tray (`Mode::Hidden`) when Instant-Wake & tray icon are active;
@@ -564,6 +569,10 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
                     app.cutout_model_id = first_bg.id.clone();
                 }
             }
+            Task::none()
+        }
+        Message::RecentFilesVerified(valid) => {
+            app.recent_verified = valid;
             Task::none()
         }
 
@@ -816,6 +825,10 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
                     let fid = app.next_frame_id();
                     app.current_path = Some(out.path.clone());
                     app.prefs.record_recent(&out.path.to_string_lossy());
+                    app.recent_verified
+                        .retain(|p| !p.eq_ignore_ascii_case(&out.path));
+                    app.recent_verified.insert(0, out.path.clone());
+                    app.recent_verified.truncate(6);
                     app.camera.set_image_size(out.frame.width, out.frame.height);
                     app.camera.set_viewport_size(app.win_size.0, app.win_size.1);
                     app.camera.rotation_deg = 0.0;
@@ -1086,6 +1099,18 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
                 app.services.frame_cache.lock().remove_path(&deleted);
                 app.thumb_handles.retain(|k, _| !k.eq_ignore_ascii_case(&deleted));
                 app.batch_files.retain(|p| !p.eq_ignore_ascii_case(&deleted));
+                app.privacy_bulk_files
+                    .retain(|p| !p.eq_ignore_ascii_case(&deleted));
+                app.recent_verified
+                    .retain(|p| !p.eq_ignore_ascii_case(&deleted));
+                let deleted_str = deleted.to_string_lossy().to_string();
+                let prev_len = app.prefs.recent_files.len();
+                app.prefs
+                    .recent_files
+                    .retain(|p| !p.eq_ignore_ascii_case(&deleted_str));
+                if app.prefs.recent_files.len() != prev_len {
+                    app.prefs.save();
+                }
                 app.folder_entries
                     .retain(|e| !e.path.eq_ignore_ascii_case(&deleted));
                 let lang = app.prefs.lang;
@@ -1201,11 +1226,13 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
         Message::ToggleLanguage => {
             app.prefs.lang = app.prefs.lang.toggle();
             app.prefs.save();
+            crate::tray::update_language(app.prefs.lang);
             Task::none()
         }
         Message::ToggleThemeMode => {
             app.prefs.theme_mode = app.prefs.theme_mode.toggle();
             app.prefs.save();
+            app.histogram_cache.clear();
             Task::none()
         }
 
@@ -2404,6 +2431,18 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
             }
             Task::none()
         }
+        Message::PrivacyRemoveFile(idx) => {
+            if idx < app.privacy_bulk_files.len() {
+                app.privacy_bulk_files.remove(idx);
+                app.privacy_bulk_results.clear();
+            }
+            Task::none()
+        }
+        Message::PrivacyClearFiles => {
+            app.privacy_bulk_files.clear();
+            app.privacy_bulk_results.clear();
+            Task::none()
+        }
         Message::PrivacyTogglePreserveIcc(v) => {
             app.privacy_preserve_icc = v;
             Task::none()
@@ -2673,7 +2712,7 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
             Task::none()
         }
 
-        // ── Auto-Updater (GitHub Releases + latest.json + Silent NSIS) ─────
+        // ── Auto-Updater (GitHub Releases + latest.json + Silent SFX) ──────
         Message::AutoCheckUpdateTrigger => {
             if !app.prefs.auto_check_updates
                 || matches!(
@@ -2959,7 +2998,7 @@ pub fn view(app: &MinImageApp) -> Element<'_, Message> {
     let glass_regions = app.compute_glass_regions();
     let time_sec = app.started_at.elapsed().as_secs_f32();
 
-    // Base layer: 100% Full-Bleed DX12 GPU Viewport + Real-Time 20-Tap VisionOS Frosted Glass Shader
+    // Base layer: 100% Full-Bleed DX12 GPU Viewport + Real-Time 20-Tap Frosted Glass Shader
     let viewport_shader: Element<'_, Message> = Element::from(
         shader(AeroViewportProgram {
             base_frame: app.base_frame.clone(),
@@ -2985,7 +3024,7 @@ pub fn view(app: &MinImageApp) -> Element<'_, Message> {
         .height(Length::Fill)
         .push(viewport_shader);
 
-    // Floating Aero Prism VisionOS overlays (zero solid bars, pure crystal glass layers!)
+    // Floating frosted-glass darkroom overlays (zero solid bars)
     if let Some(split_badges) = views::overlays::view_split_badges(app) {
         stack = stack.push(split_badges);
     }
@@ -3121,7 +3160,7 @@ fn handle_keyboard(app: &mut MinImageApp, ev: keyboard::Event) -> Task<Message> 
 }
 
 /// Clears the active photo, folder context, and open tool drawers to return cleanly
-/// to the Aero Prism Welcome Home screen. When `release_caches` is true (hiding to System Tray),
+/// to the MinImage Welcome Home screen. When `release_caches` is true (hiding to System Tray),
 /// also flushes cached 4K RGBA frames and idle ONNX sessions to keep tray RAM minimal.
 pub(crate) fn reset_to_home(app: &mut MinImageApp, release_caches: bool) {
     // Bump all async request sequence numbers so any in-flight decode/AI/scan result is ignored as stale.
@@ -3451,6 +3490,28 @@ fn now_unix_secs() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
+}
+
+/// Checks `Path::exists()` off the UI thread so offline network/SMB recent paths never stall rendering.
+fn spawn_verify_recent_files(paths: Vec<String>) -> Task<Message> {
+    if paths.is_empty() {
+        return Task::done(Message::RecentFilesVerified(Vec::new()));
+    }
+    Task::perform(
+        async move {
+            tokio::task::spawn_blocking(move || {
+                paths
+                    .into_iter()
+                    .map(PathBuf::from)
+                    .filter(|pb| pb.exists())
+                    .take(6)
+                    .collect()
+            })
+            .await
+            .unwrap_or_default()
+        },
+        Message::RecentFilesVerified,
+    )
 }
 
 /// Extension trait for clean case-insensitive Windows Path comparison.

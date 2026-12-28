@@ -359,7 +359,7 @@ pub fn evaluate_manifest_json(
     }
 }
 
-/// Streams the NSIS installer to `%LOCALAPPDATA%\MinImage\updates\<fileName>.part`,
+/// Streams the SFX installer to `%LOCALAPPDATA%\MinImage\updates\<fileName>.part`,
 /// verifies exact SHA-256 digest, supports immediate cancellation, and renames atomically.
 pub async fn download_installer_with_progress<F>(
     info: &UpdateReleaseInfo,
@@ -529,7 +529,7 @@ where
     Ok(dest_path)
 }
 
-// ── Silent NSIS Execution & Relaunch State ──────────────────────────────────
+// ── Silent SFX Execution & Relaunch State ───────────────────────────────────
 
 pub fn save_relaunch_photo(path: &Path) -> Result<(), String> {
     save_relaunch_photo_to(&relaunch_state_path(), path)
@@ -587,7 +587,7 @@ pub fn cleanup_stale_installers_in(dir: &Path) {
 }
 
 /// Re-verifies SHA-256 on disk, records active photo for seamless reopen, and spawns the
-/// NSIS installer silently (`/S /RELAUNCH /D=<current_dir>`) as a detached process.
+/// SFX installer silently (`/S /RELAUNCH /D=<current_dir>`) as a detached process.
 pub fn launch_silent_installer(
     installer_path: &Path,
     expected_sha256: &str,
@@ -623,20 +623,20 @@ pub fn launch_silent_installer(
         let raw_dir = exe_dir.to_string_lossy();
         let clean_dir = raw_dir.strip_prefix(r"\\?\").unwrap_or(&raw_dir);
 
-        // NSIS specification: /D=<dir> MUST be the final unquoted parameter on the command line!
+        // Trailing `/D=<dir>` MUST be the final unquoted parameter on the command line so paths with spaces parse intact!
         let mut cmd = std::process::Command::new(installer_path);
         cmd.raw_arg(format!("/S /RELAUNCH /D={clean_dir}"))
             .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
 
         cmd.spawn()
-            .map_err(|e| format!("Failed launching silent NSIS updater: {e}"))?;
+            .map_err(|e| format!("Failed launching silent SFX updater: {e}"))?;
         Ok(())
     }
 
     #[cfg(not(target_os = "windows"))]
     {
         let _ = installer_path;
-        Err("Silent NSIS update installation is only supported on Windows".to_string())
+        Err("Silent SFX update installation is only supported on Windows".to_string())
     }
 }
 

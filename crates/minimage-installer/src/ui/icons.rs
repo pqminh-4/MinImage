@@ -1,18 +1,71 @@
+use std::collections::HashMap;
+use std::io::Cursor;
+use std::sync::{Mutex, OnceLock};
+
 use iced::widget::image as iced_image;
 use iced::widget::svg::{self, Handle};
 use iced::{Color, ContentFit, Element, Length};
 
 const BRAND_LOGO_PNG: &[u8] = include_bytes!("../../../../assets/icons/128x128.png");
 
+static BRAND_LOGO_HANDLE: OnceLock<iced_image::Handle> = OnceLock::new();
+static SVG_HANDLE_CACHE: OnceLock<Mutex<HashMap<usize, Handle>>> = OnceLock::new();
+
+fn cached_svg_handle(svg_str: &'static str) -> Handle {
+    let cache = SVG_HANDLE_CACHE.get_or_init(|| Mutex::new(HashMap::with_capacity(16)));
+    let key = svg_str.as_ptr() as usize;
+    let mut map = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(h) = map.get(&key) {
+        return h.clone();
+    }
+    let handle = Handle::from_memory(svg_str.as_bytes());
+    map.insert(key, handle.clone());
+    handle
+}
+
+fn decode_embedded_png_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let mut decoder = png::Decoder::new(Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
+    let mut reader = decoder.read_info().ok()?;
+    let buf_size = reader.output_buffer_size()?;
+    let mut buf = vec![0u8; buf_size];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let raw = &buf[..info.buffer_size()];
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => raw.to_vec(),
+        png::ColorType::Rgb => {
+            let mut out = Vec::with_capacity((info.width * info.height * 4) as usize);
+            for chunk in raw.as_chunks::<3>().0 {
+                out.extend_from_slice(&[chunk[0], chunk[1], chunk[2], 255]);
+            }
+            out
+        }
+        _ => return None,
+    };
+    Some((info.width, info.height, rgba))
+}
+
+fn cached_brand_handle() -> iced_image::Handle {
+    BRAND_LOGO_HANDLE
+        .get_or_init(|| {
+            if let Some((w, h, rgba)) = decode_embedded_png_rgba(BRAND_LOGO_PNG) {
+                iced_image::Handle::from_rgba(w, h, rgba)
+            } else {
+                iced_image::Handle::from_bytes(BRAND_LOGO_PNG)
+            }
+        })
+        .clone()
+}
+
 pub fn icon<'a>(svg_str: &'static str, size: f32, color: Color) -> svg::Svg<'a> {
-    svg::Svg::new(Handle::from_memory(svg_str.as_bytes()))
+    svg::Svg::new(cached_svg_handle(svg_str))
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
         .style(move |_theme, _status| svg::Style { color: Some(color) })
 }
 
 pub fn brand_icon<'a, Message: 'a>(size: f32) -> Element<'a, Message> {
-    iced_image::Image::new(iced_image::Handle::from_bytes(BRAND_LOGO_PNG))
+    iced_image::Image::new(cached_brand_handle())
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
         .content_fit(ContentFit::Contain)

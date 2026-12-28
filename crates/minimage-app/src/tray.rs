@@ -5,9 +5,17 @@ use crate::state::ExternalSignal;
 
 #[cfg(target_os = "windows")]
 mod win_tray {
+    use std::cell::RefCell;
+
     use super::*;
     use tray_icon::menu::{Menu, MenuEvent, MenuItem};
     use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+
+    const BRAND_LOGO_PNG: &[u8] = include_bytes!("../../../assets/icons/128x128.png");
+
+    thread_local! {
+        static TRAY_MENU_ITEMS: RefCell<Option<(MenuItem, MenuItem)>> = const { RefCell::new(None) };
+    }
 
     pub struct NativeTray {
         _tray: TrayIcon,
@@ -31,11 +39,15 @@ mod win_tray {
             let _ = menu.append(&open_item);
             let _ = menu.append(&quit_item);
 
-            // Generate crisp 32x32 Obsidian Aperture RGBA icon in-memory (0 disk I/O!)
-            let icon = build_aperture_tray_icon();
+            TRAY_MENU_ITEMS.with(|slot| {
+                *slot.borrow_mut() = Some((open_item, quit_item));
+            });
+
+            // Decode official MinLogo v2.0 PNG in-memory to crisp 32x32 RGBA (0 disk I/O!)
+            let icon = build_brand_tray_icon();
 
             let tray = TrayIconBuilder::new()
-                .with_tooltip("MinImage — Aero Prism Native DX12")
+                .with_tooltip("MinImage — Photographic Darkroom DX12")
                 .with_menu(Box::new(menu))
                 .with_icon(icon)
                 .build()
@@ -77,45 +89,51 @@ mod win_tray {
         }
     }
 
-    fn build_aperture_tray_icon() -> Icon {
+    pub fn update_language(lang: Lang) {
+        TRAY_MENU_ITEMS.with(|slot| {
+            if let Some((open_item, quit_item)) = slot.borrow().as_ref() {
+                open_item.set_text(lang.t("Mở MinImage", "Open MinImage"));
+                quit_item.set_text(lang.t("Thoát hoàn toàn", "Quit MinImage"));
+            }
+        });
+    }
+
+    fn build_brand_tray_icon() -> Icon {
+        if let Ok(decoded) = minimage_core::decoder::fast_raster::decode_png_fast(BRAND_LOGO_PNG) {
+            let target = 32u32;
+            let rgba = if decoded.width == target && decoded.height == target {
+                decoded.rgba
+            } else {
+                minimage_core::decoder::resize_rgba_simd(
+                    &decoded.rgba,
+                    decoded.width,
+                    decoded.height,
+                    target,
+                    target,
+                )
+                .unwrap_or(decoded.rgba)
+            };
+            let (w, h) = if rgba.len() == (target * target * 4) as usize {
+                (target, target)
+            } else {
+                (decoded.width, decoded.height)
+            };
+            if let Ok(ic) = Icon::from_rgba(rgba, w, h) {
+                return ic;
+            }
+        }
+        // Fallback minimal Plum Slate icon if embedded PNG decode ever fails
         let size = 32u32;
         let mut rgba = vec![0u8; (size * size * 4) as usize];
-        for y in 0..size {
-            for x in 0..size {
-                let nx = (x as f32 + 0.5) / size as f32;
-                let ny = (y as f32 + 0.5) / size as f32;
-                let dx = (nx - 0.5).abs() - 0.34;
-                let dy = (ny - 0.5).abs() - 0.34;
-                let sd = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - 0.14;
-                let idx = ((y * size + x) * 4) as usize;
-                if sd <= 0.0 {
-                    let t = (nx * 0.55 + ny * 0.45).clamp(0.0, 1.0);
-                    let mut r = (59.0 * (1.0 - t) + 30.0 * t) as u8;
-                    let mut g = (130.0 * (1.0 - t) + 41.0 * t) as u8;
-                    let mut b = (246.0 * (1.0 - t) + 99.0 * t) as u8;
-                    let d_center = (nx - 0.5).hypot(ny - 0.54);
-                    if d_center < 0.12 {
-                        r = 255;
-                        g = 255;
-                        b = 255;
-                    } else if (d_center - 0.25).abs() < 0.045 {
-                        r = 220;
-                        g = 240;
-                        b = 255;
-                    }
-                    rgba[idx] = r;
-                    rgba[idx + 1] = g;
-                    rgba[idx + 2] = b;
-                    rgba[idx + 3] = 255;
-                }
-            }
+        for px in rgba.as_chunks_mut::<4>().0 {
+            *px = [0x7C, 0x5C, 0xC4, 0xFF];
         }
         Icon::from_rgba(rgba, size, size).expect("valid tray RGBA icon")
     }
 }
 
 #[cfg(target_os = "windows")]
-pub use win_tray::NativeTray;
+pub use win_tray::{update_language, NativeTray};
 
 #[cfg(not(target_os = "windows"))]
 pub struct NativeTray;
@@ -126,3 +144,6 @@ impl NativeTray {
         None
     }
 }
+
+#[cfg(not(target_os = "windows"))]
+pub fn update_language(_lang: Lang) {}

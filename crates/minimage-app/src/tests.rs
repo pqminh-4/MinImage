@@ -61,6 +61,7 @@ fn make_test_app() -> MinImageApp {
         win_size: (1280.0, 800.0),
         is_fullscreen: false,
         tray_available: true,
+        recent_verified: Vec::new(),
         prefs: AppPrefs {
             lang: Lang::En,
             theme_mode: ThemeMode::Dark,
@@ -500,4 +501,41 @@ fn test_go_home_and_close_to_tray_reset_photo_and_release_cache() {
         "Closing to tray must flush cached 4K RGBA frames to free RAM"
     );
     assert_eq!(app.services.frame_cache.lock().stats().1, 0);
+}
+
+#[test]
+fn test_theme_toggle_recent_verified_and_privacy_bulk_queue_management() {
+    let mut app = make_test_app();
+    assert!(!app.is_light_mode());
+
+    let _ = update(&mut app, Message::ToggleThemeMode);
+    assert!(app.is_light_mode());
+    let _ = update(&mut app, Message::ToggleThemeMode);
+    assert!(!app.is_light_mode());
+
+    // Background-verified recent files list populates cleanly without disk I/O in view()
+    let recent = vec![PathBuf::from("one.jpg"), PathBuf::from("two.png")];
+    let _ = update(&mut app, Message::RecentFilesVerified(recent.clone()));
+    assert_eq!(app.recent_verified, recent);
+
+    // Privacy Shield bulk queue supports picking, removing individual items, and clearing
+    let _ = update(
+        &mut app,
+        Message::PrivacyFilesPicked(vec![
+            PathBuf::from("a.jpg"),
+            PathBuf::from("b.jpg"),
+            PathBuf::from("c.jpg"),
+        ]),
+    );
+    assert_eq!(app.privacy_bulk_files.len(), 3);
+
+    let _ = update(&mut app, Message::PrivacyRemoveFile(1));
+    assert_eq!(
+        app.privacy_bulk_files,
+        vec![PathBuf::from("a.jpg"), PathBuf::from("c.jpg")]
+    );
+
+    let _ = update(&mut app, Message::PrivacyClearFiles);
+    assert!(app.privacy_bulk_files.is_empty());
+    assert!(app.privacy_bulk_results.is_empty());
 }

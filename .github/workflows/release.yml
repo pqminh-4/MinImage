@@ -29,6 +29,8 @@ jobs:
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
@@ -50,10 +52,13 @@ jobs:
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "tag=v$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
+      - name: Run Clippy (zero warnings gate)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
       - name: Run full Rust workspace test suite
         run: cargo test --workspace -- --test-threads=1
 
-      - name: Build Release binary, Aero Prism SFX installer & latest.json manifest
+      - name: Build Release binary, Pure Rust SFX installer, latest.json & SHA256SUMS.txt
         shell: pwsh
         env:
           INPUT_NOTES_VI: ${{ github.event.inputs.notes_vi }}
@@ -73,12 +78,13 @@ jobs:
             -NotesVi $notesVi `
             -NotesEn $notesEn
 
-      - name: Publish GitHub Release with Installer & latest.json
+      - name: Publish GitHub Release with Installer, SHA256SUMS.txt & latest.json
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: "MinImage ${{ steps.meta.outputs.tag }}"
           generate_release_notes: true
           files: |
-            dist-installer/MinImage_*_x64-setup.exe
+            dist-installer/MinImage_${{ steps.meta.outputs.version }}_x64-setup.exe
+            dist-installer/SHA256SUMS.txt
             dist-installer/latest.json

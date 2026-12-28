@@ -97,7 +97,7 @@ impl SpringCamera {
         }
     }
 
-    /// Computes crisp edge-to-edge Fit scale (fills full Aero Prism window cleanly with zero wasted chrome).
+    /// Computes crisp edge-to-edge Fit scale (fills full window cleanly with zero wasted chrome).
     pub fn compute_fit_scale(&self) -> f32 {
         let (ew, eh) = self.effective_image_dims();
         (self.view_w / ew).min(self.view_h / eh).clamp(Self::MIN_SCALE, 4.0)

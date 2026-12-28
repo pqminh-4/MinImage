@@ -3,7 +3,7 @@ name = "minimage-app"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
-description = "MinImage — Aero Prism Native GPU Image Viewer, Batch Compressor & Offline AI Studio (Zero WebView2)"
+description = "MinImage — Native DX12 GPU Image Viewer, Batch Compressor & Offline AI Studio (Zero WebView2)"
 
 [[bin]]
 name = "minimage"

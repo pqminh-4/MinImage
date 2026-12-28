@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::num::NonZeroU64;
@@ -18,7 +16,6 @@ pub struct SfxFooter {
     pub payload_sha256: [u8; 32],
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct PackReport {
     pub stub_bytes: u64,
@@ -29,7 +26,6 @@ pub struct PackReport {
     pub setup_sha256_hex: String,
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct ExtractReport {
     pub extracted_files: Vec<PathBuf>,

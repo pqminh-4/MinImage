@@ -11,7 +11,7 @@ use crate::icons;
 use crate::state::{DockTool, Message, MinImageApp, ModalKind, SettingsTab, UpdateStatus};
 use crate::theme;
 
-/// Centered VisionOS Frosted Glass Modals (`glass_regions[5]`):
+/// Centered Frosted Glass Modals (`glass_regions[5]`):
 /// - Settings & Windows 11 Default Apps Center (42 formats + 21 RAWs)
 /// - Offline AI Model Manager (SHA-256 download + local `.onnx` import)
 /// - Command Palette (`Ctrl+K`)
@@ -370,7 +370,8 @@ fn view_performance_tab(app: &MinImageApp) -> Element<'_, Message> {
                 ))
                 .on_toggle(Message::ToggleAiPreferDirectml)
                 .text_size(12)
-                .size(15),
+                .size(15)
+                .style(theme::studio_checkbox),
             text(ai_sessions_summary)
                 .size(11)
                 .font(theme::mono_medium())
@@ -445,7 +446,8 @@ fn view_general_tab(app: &MinImageApp) -> Element<'_, Message> {
             ))
             .on_toggle(Message::ToggleKeepInTray)
             .text_size(12.5)
-            .size(16),
+            .size(16)
+            .style(theme::studio_checkbox),
     ]
     .spacing(14);
 
@@ -469,7 +471,8 @@ fn view_general_tab(app: &MinImageApp) -> Element<'_, Message> {
                 ))
                 .on_toggle(Message::ToggleFullBleedDefault)
                 .text_size(12.5)
-                .size(16),
+                .size(16)
+                .style(theme::studio_checkbox),
         )
         .push(
             row![
@@ -626,7 +629,8 @@ fn view_general_tab(app: &MinImageApp) -> Element<'_, Message> {
                 ))
                 .on_toggle(Message::ToggleAutoCheckUpdates)
                 .text_size(12.5)
-                .size(16),
+                .size(16)
+                .style(theme::studio_checkbox),
             row![
                 text(update_status_label)
                     .size(11.5)

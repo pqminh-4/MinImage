@@ -1,10 +1,10 @@
 use iced::gradient::Linear;
-use iced::widget::{button, container, scrollable, slider, text_input};
+use iced::widget::{button, checkbox, container, scrollable, slider, text_input};
 use iced::{Background, Border, Color, Font, Radians, Shadow, Theme, Vector};
 
 // ── MinImage — macOS Sequoia / Arc Tactile Craft (Photographic Darkroom) ────
-// Curated 2-Tone Editorial Pairing: Plum Slate + Warm Silver (+ Studio Amber)
-// Zero neon orbs, zero blue VisionOS glare, zero vendor/mindesign coupling.
+// Curated 2-Tone Editorial Pairing: Plum Slate (#9A7BE0 / #7C5CC4) + Warm Silver (#C8C6CC)
+// Clean tactile studio palette: zero neon orbs, zero blue glare, zero external UI-kit coupling.
 
 pub const FONT_UI: Font = Font::with_name("Inter");
 pub const FONT_DISPLAY: Font = Font::with_name("Be Vietnam Pro");
@@ -56,7 +56,7 @@ pub fn palette(is_light: bool) -> StudioPalette {
             text_muted: Color::from_rgb8(0x7C, 0x78, 0x86),
             text_on_cta: Color::from_rgb8(0xFA, 0xF9, 0xF6),
             amber: Color::from_rgb8(0xB4, 0x53, 0x09),
-            plum: Color::from_rgb8(0x6D, 0x28, 0xD9),
+            plum: Color::from_rgb8(0x7C, 0x5C, 0xC4),
             sapphire: Color::from_rgb8(0x1D, 0x4E, 0xD8),
             teal: Color::from_rgb8(0x0F, 0x76, 0x6E),
             emerald: Color::from_rgb8(0x15, 0x80, 0x3D),
@@ -70,7 +70,7 @@ pub fn palette(is_light: bool) -> StudioPalette {
             text_muted: Color::from_rgb8(0x7B, 0x78, 0x85),
             text_on_cta: Color::from_rgb8(0x14, 0x13, 0x17),
             amber: Color::from_rgb8(0xE5, 0xA2, 0x45),
-            plum: Color::from_rgb8(0xB6, 0x9C, 0xF8),
+            plum: Color::from_rgb8(0x9A, 0x7B, 0xE0),
             sapphire: Color::from_rgb8(0x78, 0xAE, 0xF8),
             teal: Color::from_rgb8(0x45, 0xCE, 0xBD),
             emerald: Color::from_rgb8(0x4A, 0xD1, 0x95),
@@ -797,6 +797,72 @@ pub fn glass_text_input(theme: &Theme, status: text_input::Status) -> text_input
         placeholder: p.text_muted,
         value: p.text_primary,
         selection: p.plum.scale_alpha(0.30),
+    }
+}
+
+/// Consistent Darkroom / Warm Gallery Light checkbox styled with Plum Slate accent.
+pub fn studio_checkbox(theme: &Theme, status: checkbox::Status) -> checkbox::Style {
+    let light = is_light_theme(theme);
+    let p = palette(light);
+    let checked = matches!(
+        status,
+        checkbox::Status::Active { is_checked: true }
+            | checkbox::Status::Hovered { is_checked: true }
+            | checkbox::Status::Disabled { is_checked: true }
+    );
+    let hovered = matches!(status, checkbox::Status::Hovered { .. });
+    let disabled = matches!(status, checkbox::Status::Disabled { .. });
+
+    let bg = if checked {
+        let base = if light {
+            Color::from_rgb8(0x7C, 0x5C, 0xC4)
+        } else {
+            Color::from_rgb8(0x8B, 0x6B, 0xD6)
+        };
+        if disabled {
+            base.scale_alpha(0.45)
+        } else if hovered {
+            if light {
+                Color::from_rgb8(0x6E, 0x4E, 0xB8)
+            } else {
+                Color::from_rgb8(0x9A, 0x7B, 0xE0)
+            }
+        } else {
+            base
+        }
+    } else if light {
+        if hovered {
+            Color::from_rgba(0.11, 0.10, 0.14, 0.08)
+        } else {
+            Color::from_rgba(1.0, 1.0, 1.0, 0.85)
+        }
+    } else if hovered {
+        Color::from_rgba(1.0, 1.0, 1.0, 0.13)
+    } else {
+        Color::from_rgba(1.0, 1.0, 1.0, 0.065)
+    };
+
+    let border_c = if checked {
+        if light {
+            Color::from_rgb8(0x6B, 0x4C, 0xB3)
+        } else {
+            Color::from_rgb8(0xB3, 0x99, 0xEE)
+        }
+    } else if light {
+        Color::from_rgba(0.11, 0.10, 0.14, if hovered { 0.34 } else { 0.24 })
+    } else {
+        Color::from_rgba(1.0, 1.0, 1.0, if hovered { 0.38 } else { 0.24 })
+    };
+
+    checkbox::Style {
+        background: Background::Color(bg),
+        icon_color: Color::WHITE,
+        border: Border {
+            color: border_c,
+            width: 1.0,
+            radius: 5.0.into(),
+        },
+        text_color: Some(if disabled { p.text_muted } else { p.text_primary }),
     }
 }
 

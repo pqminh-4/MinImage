@@ -121,7 +121,7 @@ impl shader::Program<ViewportEvent> for AeroViewportProgram {
             return None;
         };
 
-        // Ignore mouse interaction when hovering inside an active floating VisionOS glass panel
+        // Ignore mouse interaction when hovering inside an active floating frosted-glass panel
         // or the top window chrome bar (y <= 46)
         let inside_glass = pos.y <= 46.0
             || self.glass_regions.iter().any(|g| {

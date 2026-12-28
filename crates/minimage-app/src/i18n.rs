@@ -102,6 +102,9 @@ impl AppPrefs {
     }
 
     pub fn save(&self) {
+        if cfg!(test) {
+            return;
+        }
         let path = Self::prefs_path();
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);

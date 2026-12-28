@@ -113,13 +113,13 @@ fn parse_launch_config() -> (InitialLaunchConfig, bool) {
 fn main() -> iced::Result {
     let (mut launch, quit_only) = parse_launch_config();
 
-    // Graceful shutdown hook for NSIS installer/uninstaller (`minimage.exe --quit`)
+    // Graceful shutdown hook for SFX installer/uninstaller (`minimage.exe --quit`)
     if quit_only {
         let _ = minimage_core::platform::single_instance::send_quit_to_primary();
         return Ok(());
     }
 
-    // Restore previously open photo after a silent NSIS auto-update relaunch
+    // Restore previously open photo after a silent auto-update relaunch
     if launch.post_update && launch.initial_image.is_none() {
         launch.initial_image = minimage_core::updater::consume_relaunch_photo();
     }

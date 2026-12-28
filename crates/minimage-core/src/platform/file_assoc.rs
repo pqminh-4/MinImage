@@ -301,7 +301,7 @@ mod win_impl {
         set_hkcu_sz(
             &app_key,
             Some("ApplicationDescription"),
-            "Aero Prism Native DX12 Image Viewer (RAW, HEIC, AVIF, WebP, PSD)",
+            "Native DX12 Image Viewer (RAW, HEIC, AVIF, WebP, PSD)",
         )?;
         set_hkcu_sz(&app_key, Some("ApplicationIcon"), &icon)?;
 

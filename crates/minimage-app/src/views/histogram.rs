@@ -17,23 +17,29 @@ impl<'a, Message> canvas::Program<Message> for HistogramCanvas<'a> {
         &self,
         _state: &Self::State,
         renderer: &Renderer,
-        _theme: &Theme,
+        theme: &Theme,
         bounds: Rectangle,
         _cursor: mouse::Cursor,
     ) -> Vec<Geometry<Renderer>> {
+        let is_light = matches!(theme, Theme::Light);
         let geom = self.cache.draw(renderer, bounds.size(), |frame| {
             let w = bounds.width.max(1.0);
             let h = bounds.height.max(1.0);
 
-            // Subtle optical background grid (25% / 50% / 75% tonal stops)
-            frame.fill_rectangle(
-                Point::ORIGIN,
-                Size::new(w, h),
-                Color::from_rgba(0.02, 0.04, 0.07, 0.32),
-            );
-            let grid_stroke = Stroke::default()
-                .with_color(Color::from_rgba(1.0, 1.0, 1.0, 0.09))
-                .with_width(1.0);
+            // Subtle optical background grid (25% / 50% / 75% tonal stops) adapted to Darkroom & Warm Gallery Light
+            let bg_color = if is_light {
+                Color::from_rgba(0.11, 0.10, 0.14, 0.065)
+            } else {
+                Color::from_rgba(0.04, 0.04, 0.055, 0.44)
+            };
+            frame.fill_rectangle(Point::ORIGIN, Size::new(w, h), bg_color);
+
+            let grid_color = if is_light {
+                Color::from_rgba(0.11, 0.10, 0.14, 0.13)
+            } else {
+                Color::from_rgba(1.0, 1.0, 1.0, 0.09)
+            };
+            let grid_stroke = Stroke::default().with_color(grid_color).with_width(1.0);
             for frac in [0.25f32, 0.5, 0.75] {
                 let x = w * frac;
                 frame.stroke(
@@ -85,34 +91,39 @@ impl<'a, Message> canvas::Program<Message> for HistogramCanvas<'a> {
                     });
                     frame.stroke(
                         &line_path,
-                        Stroke::default().with_color(stroke_c).with_width(1.1),
+                        Stroke::default().with_color(stroke_c).with_width(1.15),
                     );
                 };
 
-            draw_channel(
-                frame,
-                &self.data.r,
-                Color::from_rgba(0.98, 0.36, 0.40, 0.24),
-                Color::from_rgba(1.0, 0.46, 0.50, 0.70),
-            );
-            draw_channel(
-                frame,
-                &self.data.g,
-                Color::from_rgba(0.32, 0.90, 0.60, 0.24),
-                Color::from_rgba(0.42, 0.96, 0.68, 0.70),
-            );
-            draw_channel(
-                frame,
-                &self.data.b,
-                Color::from_rgba(0.38, 0.66, 1.0, 0.26),
-                Color::from_rgba(0.50, 0.78, 1.0, 0.74),
-            );
-            draw_channel(
-                frame,
-                &self.data.luma,
-                Color::from_rgba(1.0, 1.0, 1.0, 0.14),
-                Color::from_rgba(1.0, 1.0, 1.0, 0.85),
-            );
+            let (r_fill, r_stroke, g_fill, g_stroke, b_fill, b_stroke, l_fill, l_stroke) =
+                if is_light {
+                    (
+                        Color::from_rgba(0.84, 0.18, 0.24, 0.20),
+                        Color::from_rgba(0.76, 0.12, 0.18, 0.80),
+                        Color::from_rgba(0.10, 0.60, 0.34, 0.20),
+                        Color::from_rgba(0.08, 0.50, 0.26, 0.80),
+                        Color::from_rgba(0.16, 0.40, 0.84, 0.20),
+                        Color::from_rgba(0.12, 0.34, 0.78, 0.82),
+                        Color::from_rgba(0.14, 0.13, 0.18, 0.14),
+                        Color::from_rgba(0.14, 0.13, 0.18, 0.88),
+                    )
+                } else {
+                    (
+                        Color::from_rgba(0.98, 0.36, 0.40, 0.24),
+                        Color::from_rgba(1.0, 0.46, 0.50, 0.70),
+                        Color::from_rgba(0.32, 0.90, 0.60, 0.24),
+                        Color::from_rgba(0.42, 0.96, 0.68, 0.70),
+                        Color::from_rgba(0.38, 0.66, 1.0, 0.26),
+                        Color::from_rgba(0.50, 0.78, 1.0, 0.74),
+                        Color::from_rgba(1.0, 1.0, 1.0, 0.14),
+                        Color::from_rgba(1.0, 1.0, 1.0, 0.85),
+                    )
+                };
+
+            draw_channel(frame, &self.data.r, r_fill, r_stroke);
+            draw_channel(frame, &self.data.g, g_fill, g_stroke);
+            draw_channel(frame, &self.data.b, b_fill, b_stroke);
+            draw_channel(frame, &self.data.luma, l_fill, l_stroke);
         });
 
         vec![geom]

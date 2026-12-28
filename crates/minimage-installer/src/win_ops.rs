@@ -5,7 +5,10 @@ pub const APP_NAME: &str = "MinImage";
 pub const APP_PUBLISHER: &str = "MinImage Studio";
 pub const APP_EXE: &str = "minimage.exe";
 pub const APP_DESC: &str =
-    "Aero Prism Native DX12 Image Viewer (RAW, HEIC, AVIF, WebP, PSD), Batch Compressor & Offline AI Studio";
+    "Native DX12 Image Viewer (RAW, HEIC, AVIF, WebP, PSD), Batch Compressor & Offline AI Studio";
+
+/// Minimum free disk space required before extracting MinImage binaries (75 MiB).
+pub const MIN_REQUIRED_INSTALL_BYTES: u64 = 75 * 1024 * 1024;
 
 pub const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\MinImage";
 pub const CAPABILITIES_SUBKEY: &str = r"Software\MinImage\Capabilities";
@@ -17,57 +20,55 @@ pub const PROGID_RAW: &str = "MinImage.RAW";
 pub struct ExtSpec {
     pub ext: &'static str,
     pub prog_id: &'static str,
-    #[allow(dead_code)]
-    pub category: &'static str,
 }
 
 /// Complete registry of all 42 supported image, PSD, and Camera RAW extensions (1-to-1 with minimage-core).
 pub const ALL_EXT_SPECS: &[ExtSpec] = &[
     // Standard & Next-Gen Images (19)
-    ExtSpec { ext: ".jpg", prog_id: PROGID_IMAGE, category: "standard" },
-    ExtSpec { ext: ".jpeg", prog_id: PROGID_IMAGE, category: "standard" },
-    ExtSpec { ext: ".jpe", prog_id: PROGID_IMAGE, category: "standard" },
-    ExtSpec { ext: ".jfif", prog_id: PROGID_IMAGE, category: "standard" },
-    ExtSpec { ext: ".png", prog_id: PROGID_IMAGE, category: "standard" },
-    ExtSpec { ext: ".webp", prog_id: PROGID_IMAGE, category: "standard" },
-    ExtSpec { ext: ".avif", prog_id: PROGID_IMAGE, category: "standard" },
-    ExtSpec { ext: ".heic", prog_id: PROGID_IMAGE, category: "standard" },
-    ExtSpec { ext: ".heif", prog_id: PROGID_IMAGE, category: "standard" },
-    ExtSpec { ext: ".hif", prog_id: PROGID_IMAGE, category: "standard" },
-    ExtSpec { ext: ".jxl", prog_id: PROGID_IMAGE, category: "standard" },
-    ExtSpec { ext: ".tif", prog_id: PROGID_IMAGE, category: "standard" },
-    ExtSpec { ext: ".tiff", prog_id: PROGID_IMAGE, category: "standard" },
-    ExtSpec { ext: ".bmp", prog_id: PROGID_IMAGE, category: "standard" },
-    ExtSpec { ext: ".gif", prog_id: PROGID_IMAGE, category: "standard" },
-    ExtSpec { ext: ".svg", prog_id: PROGID_IMAGE, category: "standard" },
-    ExtSpec { ext: ".ico", prog_id: PROGID_IMAGE, category: "standard" },
-    ExtSpec { ext: ".tga", prog_id: PROGID_IMAGE, category: "standard" },
-    ExtSpec { ext: ".qoi", prog_id: PROGID_IMAGE, category: "standard" },
+    ExtSpec { ext: ".jpg", prog_id: PROGID_IMAGE },
+    ExtSpec { ext: ".jpeg", prog_id: PROGID_IMAGE },
+    ExtSpec { ext: ".jpe", prog_id: PROGID_IMAGE },
+    ExtSpec { ext: ".jfif", prog_id: PROGID_IMAGE },
+    ExtSpec { ext: ".png", prog_id: PROGID_IMAGE },
+    ExtSpec { ext: ".webp", prog_id: PROGID_IMAGE },
+    ExtSpec { ext: ".avif", prog_id: PROGID_IMAGE },
+    ExtSpec { ext: ".heic", prog_id: PROGID_IMAGE },
+    ExtSpec { ext: ".heif", prog_id: PROGID_IMAGE },
+    ExtSpec { ext: ".hif", prog_id: PROGID_IMAGE },
+    ExtSpec { ext: ".jxl", prog_id: PROGID_IMAGE },
+    ExtSpec { ext: ".tif", prog_id: PROGID_IMAGE },
+    ExtSpec { ext: ".tiff", prog_id: PROGID_IMAGE },
+    ExtSpec { ext: ".bmp", prog_id: PROGID_IMAGE },
+    ExtSpec { ext: ".gif", prog_id: PROGID_IMAGE },
+    ExtSpec { ext: ".svg", prog_id: PROGID_IMAGE },
+    ExtSpec { ext: ".ico", prog_id: PROGID_IMAGE },
+    ExtSpec { ext: ".tga", prog_id: PROGID_IMAGE },
+    ExtSpec { ext: ".qoi", prog_id: PROGID_IMAGE },
     // Photoshop Documents (2)
-    ExtSpec { ext: ".psd", prog_id: PROGID_PSD, category: "psd" },
-    ExtSpec { ext: ".psb", prog_id: PROGID_PSD, category: "psd" },
+    ExtSpec { ext: ".psd", prog_id: PROGID_PSD },
+    ExtSpec { ext: ".psb", prog_id: PROGID_PSD },
     // All 21 Camera RAW Formats
-    ExtSpec { ext: ".arw", prog_id: PROGID_RAW, category: "raw" },
-    ExtSpec { ext: ".cr2", prog_id: PROGID_RAW, category: "raw" },
-    ExtSpec { ext: ".cr3", prog_id: PROGID_RAW, category: "raw" },
-    ExtSpec { ext: ".nef", prog_id: PROGID_RAW, category: "raw" },
-    ExtSpec { ext: ".nrw", prog_id: PROGID_RAW, category: "raw" },
-    ExtSpec { ext: ".dng", prog_id: PROGID_RAW, category: "raw" },
-    ExtSpec { ext: ".raf", prog_id: PROGID_RAW, category: "raw" },
-    ExtSpec { ext: ".orf", prog_id: PROGID_RAW, category: "raw" },
-    ExtSpec { ext: ".rw2", prog_id: PROGID_RAW, category: "raw" },
-    ExtSpec { ext: ".pef", prog_id: PROGID_RAW, category: "raw" },
-    ExtSpec { ext: ".srw", prog_id: PROGID_RAW, category: "raw" },
-    ExtSpec { ext: ".srf", prog_id: PROGID_RAW, category: "raw" },
-    ExtSpec { ext: ".sr2", prog_id: PROGID_RAW, category: "raw" },
-    ExtSpec { ext: ".erf", prog_id: PROGID_RAW, category: "raw" },
-    ExtSpec { ext: ".kdc", prog_id: PROGID_RAW, category: "raw" },
-    ExtSpec { ext: ".dcr", prog_id: PROGID_RAW, category: "raw" },
-    ExtSpec { ext: ".mrw", prog_id: PROGID_RAW, category: "raw" },
-    ExtSpec { ext: ".mos", prog_id: PROGID_RAW, category: "raw" },
-    ExtSpec { ext: ".3fr", prog_id: PROGID_RAW, category: "raw" },
-    ExtSpec { ext: ".iiq", prog_id: PROGID_RAW, category: "raw" },
-    ExtSpec { ext: ".x3f", prog_id: PROGID_RAW, category: "raw" },
+    ExtSpec { ext: ".arw", prog_id: PROGID_RAW },
+    ExtSpec { ext: ".cr2", prog_id: PROGID_RAW },
+    ExtSpec { ext: ".cr3", prog_id: PROGID_RAW },
+    ExtSpec { ext: ".nef", prog_id: PROGID_RAW },
+    ExtSpec { ext: ".nrw", prog_id: PROGID_RAW },
+    ExtSpec { ext: ".dng", prog_id: PROGID_RAW },
+    ExtSpec { ext: ".raf", prog_id: PROGID_RAW },
+    ExtSpec { ext: ".orf", prog_id: PROGID_RAW },
+    ExtSpec { ext: ".rw2", prog_id: PROGID_RAW },
+    ExtSpec { ext: ".pef", prog_id: PROGID_RAW },
+    ExtSpec { ext: ".srw", prog_id: PROGID_RAW },
+    ExtSpec { ext: ".srf", prog_id: PROGID_RAW },
+    ExtSpec { ext: ".sr2", prog_id: PROGID_RAW },
+    ExtSpec { ext: ".erf", prog_id: PROGID_RAW },
+    ExtSpec { ext: ".kdc", prog_id: PROGID_RAW },
+    ExtSpec { ext: ".dcr", prog_id: PROGID_RAW },
+    ExtSpec { ext: ".mrw", prog_id: PROGID_RAW },
+    ExtSpec { ext: ".mos", prog_id: PROGID_RAW },
+    ExtSpec { ext: ".3fr", prog_id: PROGID_RAW },
+    ExtSpec { ext: ".iiq", prog_id: PROGID_RAW },
+    ExtSpec { ext: ".x3f", prog_id: PROGID_RAW },
 ];
 
 #[derive(Debug, Clone, Default)]
@@ -103,12 +104,12 @@ pub struct InstallProgressUpdate {
     pub detail: String,
 }
 
-/// Parses raw Windows command line supporting NSIS-compatible `/S`, `/RELAUNCH`,
+/// Parses raw Windows command line supporting silent `/S`, `/RELAUNCH`,
 /// `/D=C:\Unquoted Path With Spaces`, `--uninstall`, and `--qa-*`.
 pub fn parse_cli_from_raw(raw: &str) -> CliConfig {
     let mut cfg = CliConfig::default();
 
-    // Extract NSIS-style trailing `/D=<unquoted path>` FIRST before tokenizing spaces!
+    // Extract trailing `/D=<unquoted path>` FIRST before tokenizing spaces!
     let main_part = if let Some(idx) = find_d_flag_index(raw) {
         let dir_str = raw[idx + 3..].trim().trim_matches('"');
         if !dir_str.is_empty() {
@@ -837,6 +838,65 @@ mod win_impl {
 #[cfg(target_os = "windows")]
 pub use win_impl::*;
 
+/// Estimates required free disk space from the embedded SFX footer (minimum 75 MiB).
+pub fn estimate_required_install_bytes(setup_exe: &Path) -> u64 {
+    match minimage_installer::sfx::read_sfx_footer(setup_exe) {
+        Ok(footer) => {
+            // Uncompressed EXE/DLL payloads are typically ~2.5-3.2x the LZMA2 stream + stub for Uninstall.exe
+            let est = footer
+                .payload_offset
+                .saturating_add(footer.payload_len.saturating_mul(3))
+                .saturating_add(8 * 1024 * 1024);
+            est.max(MIN_REQUIRED_INSTALL_BYTES)
+        }
+        Err(_) => MIN_REQUIRED_INSTALL_BYTES,
+    }
+}
+
+/// Counts bytes of existing MinImage binaries inside `install_dir` that will be overwritten in-place.
+pub fn reclaimable_install_bytes(install_dir: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(install_dir) else {
+        return 0;
+    };
+    let mut total = 0u64;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        let name = p
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if name == APP_EXE || name == "uninstall.exe" || name.ends_with(".dll") {
+            total = total.saturating_add(entry.metadata().map(|m| m.len()).unwrap_or(0));
+        }
+    }
+    total
+}
+
+/// Hard-blocks extraction if the destination volume does not have enough free disk space.
+pub fn validate_free_disk_space(
+    free_bytes: Option<u64>,
+    reclaimable_bytes: u64,
+    required_bytes: u64,
+    target_dir: &Path,
+) -> Result<(), String> {
+    if let Some(free) = free_bytes {
+        let effective = free.saturating_add(reclaimable_bytes);
+        if effective < required_bytes {
+            return Err(format!(
+                "Insufficient free disk space at {} (available: {}, required: ~{}). Free up disk space or choose another folder.",
+                target_dir.display(),
+                format_bytes(free),
+                format_bytes(required_bytes),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Executes the complete end-to-end installation pipeline with progress callbacks.
 pub fn perform_install<F>(
     setup_exe: &Path,
@@ -846,6 +906,11 @@ pub fn perform_install<F>(
 where
     F: FnMut(InstallProgressUpdate),
 {
+    let required_bytes = estimate_required_install_bytes(setup_exe);
+    let free_bytes = query_free_disk_bytes(&cfg.install_dir);
+    let reclaimable = reclaimable_install_bytes(&cfg.install_dir);
+    validate_free_disk_space(free_bytes, reclaimable, required_bytes, &cfg.install_dir)?;
+
     on_progress(InstallProgressUpdate {
         progress: 0.04,
         step_key: "close".to_string(),
@@ -853,7 +918,8 @@ where
     });
     graceful_close_minimage(&cfg.install_dir);
 
-    let extracted = crate::sfx::extract_sfx_payload(setup_exe, &cfg.install_dir, |p, detail| {
+    let extracted =
+        minimage_installer::sfx::extract_sfx_payload(setup_exe, &cfg.install_dir, |p, detail| {
         let (key, det) = if let Some(fname) = detail.strip_prefix("file:") {
             ("extract".to_string(), fname.to_string())
         } else {
@@ -1005,7 +1071,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_cli_parser_nsis_compat_flags() {
+    fn test_cli_parser_silent_and_dir_flags() {
         let raw = r#""C:\Temp\MinImage_2.2.0_x64-setup.exe" /S /RELAUNCH /D=C:\Users\Minh Nguyen\AppData\Local\Programs\MinImage"#;
         let cfg = parse_cli_from_raw(raw);
         assert!(cfg.silent);
@@ -1029,9 +1095,18 @@ mod tests {
     #[test]
     fn test_42_extensions_table_completeness() {
         assert_eq!(ALL_EXT_SPECS.len(), 42);
-        let std_n = ALL_EXT_SPECS.iter().filter(|s| s.category == "standard").count();
-        let psd_n = ALL_EXT_SPECS.iter().filter(|s| s.category == "psd").count();
-        let raw_n = ALL_EXT_SPECS.iter().filter(|s| s.category == "raw").count();
+        let std_n = ALL_EXT_SPECS
+            .iter()
+            .filter(|s| s.prog_id == PROGID_IMAGE)
+            .count();
+        let psd_n = ALL_EXT_SPECS
+            .iter()
+            .filter(|s| s.prog_id == PROGID_PSD)
+            .count();
+        let raw_n = ALL_EXT_SPECS
+            .iter()
+            .filter(|s| s.prog_id == PROGID_RAW)
+            .count();
         assert_eq!(std_n, 19);
         assert_eq!(psd_n, 2);
         assert_eq!(raw_n, 21);
@@ -1040,5 +1115,26 @@ mod tests {
         assert!(ALL_EXT_SPECS.iter().any(|s| s.ext == ".heic"));
         assert!(ALL_EXT_SPECS.iter().any(|s| s.ext == ".avif"));
         assert!(ALL_EXT_SPECS.iter().any(|s| s.ext == ".psd"));
+    }
+
+    #[test]
+    fn test_validate_free_disk_space_blocks_low_space_and_allows_upgrade() {
+        let dir = Path::new(r"C:\Users\Test\AppData\Local\Programs\MinImage");
+        let req = 80 * 1024 * 1024;
+
+        // Insufficient disk space must be blocked before extraction
+        assert!(validate_free_disk_space(Some(20 * 1024 * 1024), 0, req, dir).is_err());
+
+        // Exact boundary and sufficient space succeed
+        assert!(validate_free_disk_space(Some(req), 0, req, dir).is_ok());
+        assert!(validate_free_disk_space(Some(500 * 1024 * 1024), 0, req, dir).is_ok());
+
+        // In-place upgrade counts reclaimable existing binaries cleanly
+        assert!(
+            validate_free_disk_space(Some(45 * 1024 * 1024), 40 * 1024 * 1024, req, dir).is_ok()
+        );
+
+        // Unknown volume query does not spuriously fail
+        assert!(validate_free_disk_space(None, 0, req, dir).is_ok());
     }
 }

@@ -23,7 +23,7 @@ struct Uniforms {
     dev_a: vec4<f32>,          // exposure, contrast, highlights, shadows
     dev_b: vec4<f32>,          // temperature, tint, saturation, vibrance
     vignette_pad: vec4<f32>,   // vignette, blur_strength, modal_open, is_light_mode
-    // Up to 6 detached VisionOS floating frosted-glass regions in PHYSICAL px: [x, y, w, h]
+    // Up to 6 detached floating frosted-glass regions in PHYSICAL px: [x, y, w, h]
     glass_rects: array<vec4<f32>, 6>,
     // [corner_radius_px, tint_alpha, active (0/1), style (0=dark crystal, 1=bright frosted)]
     glass_meta: array<vec4<f32>, 6>,
@@ -226,11 +226,11 @@ fn eval_scene_color(px: vec2<f32>, crisp_mode: bool) -> vec3<f32> {
 
     let uv = screen_px_to_img_uv(px);
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-        // Optically neutral photographic darkroom / warm gallery surround — zero color cast!
+        // Optically neutral photographic darkroom (#121215) / warm gallery surround — zero color cast!
         if (u.vignette_pad.w > 0.5) {
-            return vec3<f32>(0.855, 0.850, 0.835);
+            return vec3<f32>(0.916, 0.910, 0.892);
         }
-        return vec3<f32>(0.068, 0.068, 0.076);
+        return vec3<f32>(0.071, 0.071, 0.082);
     }
 
     let use_after = (u.has_after > 0.5) && (u.split_active < 0.5 || uv_scr.x >= u.split_x);
@@ -272,11 +272,13 @@ fn eval_scene_color(px: vec2<f32>, crisp_mode: bool) -> vec3<f32> {
         }
     }
 
-    // Subtle darkroom transparency checkerboard behind transparent pixels
+    // Neutral transparency checkerboard behind transparent pixels (adapts to Darkroom / Warm Gallery Light)
     if (sampled.a < 0.998) {
         let cell = floor(px / (11.0 * max(u.dpr, 1.0)));
         let checker = (cell.x + cell.y) - 2.0 * floor((cell.x + cell.y) * 0.5);
-        let bg = mix(vec3<f32>(0.10, 0.12, 0.16), vec3<f32>(0.16, 0.19, 0.24), checker);
+        let c_a = select(vec3<f32>(0.11, 0.11, 0.122), vec3<f32>(0.77, 0.765, 0.75), u.vignette_pad.w > 0.5);
+        let c_b = select(vec3<f32>(0.165, 0.165, 0.18), vec3<f32>(0.87, 0.865, 0.85), u.vignette_pad.w > 0.5);
+        let bg = mix(c_a, c_b, checker);
         rgb = mix(bg, rgb, sampled.a);
     }
 
@@ -360,11 +362,13 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let rel = px - center;
         let d = sd_rounded_box(rel, half_sz, gmeta.x);
 
-        // Natural soft physical drop shadow outside floating panel
-        let shadow_d = sd_rounded_box(rel - vec2<f32>(0.0, 5.0 * u.dpr), half_sz, gmeta.x);
-        if (d > 0.0 && shadow_d > 0.0 && shadow_d < 24.0 * u.dpr) {
+        // Natural soft physical drop shadow outside floating panel (continuous from card rim)
+        let shadow_d = sd_rounded_box(rel - vec2<f32>(0.0, 4.5 * u.dpr), half_sz, gmeta.x);
+        if (d > 0.0 && shadow_d < 26.0 * u.dpr) {
             let shadow_strength = select(0.32, 0.10, is_light);
-            let shadow = exp(-shadow_d / (8.0 * u.dpr)) * shadow_strength;
+            let falloff = exp(-max(shadow_d, 0.0) / (8.5 * u.dpr));
+            let fade_tail = 1.0 - smoothstep(16.0 * u.dpr, 26.0 * u.dpr, shadow_d);
+            let shadow = falloff * fade_tail * shadow_strength;
             color *= (1.0 - shadow);
         }
 

@@ -1,20 +1,51 @@
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
 use iced::widget::image as iced_image;
 use iced::widget::svg::{self, Handle};
 use iced::{Color, ContentFit, Element, Length};
+use parking_lot::RwLock;
 
 const BRAND_LOGO_PNG: &[u8] = include_bytes!("../../../assets/icons/128x128.png");
 
-/// Thin-stroke 1.6px vector icon helper for Crafted Studio UI.
+static BRAND_LOGO_HANDLE: OnceLock<iced_image::Handle> = OnceLock::new();
+static SVG_HANDLE_CACHE: OnceLock<RwLock<HashMap<usize, Handle>>> = OnceLock::new();
+
+fn cached_svg_handle(svg_str: &'static str) -> Handle {
+    let cache = SVG_HANDLE_CACHE.get_or_init(|| RwLock::new(HashMap::with_capacity(32)));
+    let key = svg_str.as_ptr() as usize;
+    if let Some(h) = cache.read().get(&key) {
+        return h.clone();
+    }
+    let handle = Handle::from_memory(svg_str.as_bytes());
+    cache.write().insert(key, handle.clone());
+    handle
+}
+
+fn cached_brand_handle() -> iced_image::Handle {
+    BRAND_LOGO_HANDLE
+        .get_or_init(|| {
+            if let Ok(decoded) = minimage_core::decoder::fast_raster::decode_png_fast(BRAND_LOGO_PNG)
+            {
+                iced_image::Handle::from_rgba(decoded.width, decoded.height, decoded.rgba)
+            } else {
+                iced_image::Handle::from_bytes(BRAND_LOGO_PNG)
+            }
+        })
+        .clone()
+}
+
+/// Thin-stroke 1.6px vector icon helper for Crafted Studio UI (handle cached via `OnceLock`).
 pub fn icon<'a>(svg_str: &'static str, size: f32, color: Color) -> svg::Svg<'a> {
-    svg::Svg::new(Handle::from_memory(svg_str.as_bytes()))
+    svg::Svg::new(cached_svg_handle(svg_str))
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
         .style(move |_theme, _status| svg::Style { color: Some(color) })
 }
 
-/// Official MinLogo v2.0 brand mark for MinImage.
+/// Official MinLogo v2.0 brand mark for MinImage (decoded once to RGBA and cached via `OnceLock`).
 pub fn brand_icon<'a, Message: 'a>(size: f32) -> Element<'a, Message> {
-    iced_image::Image::new(iced_image::Handle::from_bytes(BRAND_LOGO_PNG))
+    iced_image::Image::new(cached_brand_handle())
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
         .content_fit(ContentFit::Contain)

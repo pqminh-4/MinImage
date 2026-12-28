@@ -3,7 +3,7 @@ name = "minimage-installer"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
-description = "MinImage — Aero Prism Native Rust Self-Extracting Installer & Uninstaller (Zero NSIS, Zero WebView2)"
+description = "MinImage — Pure Rust Native Self-Extracting Installer & Uninstaller (Zero WebView2)"
 
 [[bin]]
 name = "minimage-setup-stub"

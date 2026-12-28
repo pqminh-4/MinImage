@@ -20,7 +20,7 @@ if ($CargoToml -match '(?m)^version\s*=\s*"([^"]+)"') {
     throw "Could not parse workspace version from Cargo.toml"
 }
 
-Write-Host "Packaging MinImage v$Version — Pure Rust Aero Prism SFX Installer (Zero NSIS, Zero WebView2)..." -ForegroundColor Cyan
+Write-Host "Packaging MinImage v$Version — Pure Rust Native SFX Installer (Zero WebView2)..." -ForegroundColor Cyan
 
 if (-not $SkipCargoBuild) {
     Write-Host "[1/4] Building MinImage Native DX12 Release binary..." -ForegroundColor Cyan
@@ -32,7 +32,7 @@ if (-not $SkipCargoBuild) {
     Write-Host "[1/4] Skipping minimage-app cargo build (-SkipCargoBuild set)..." -ForegroundColor Yellow
 }
 
-Write-Host "[2/4] Building Aero Prism Native Installer stub & LZMA2 SFX packager..." -ForegroundColor Cyan
+Write-Host "[2/4] Building Native Rust SFX Installer stub & LZMA2 packager..." -ForegroundColor Cyan
 cargo build --release -p minimage-installer
 if ($LASTEXITCODE -ne 0) {
     throw "cargo build --release -p minimage-installer failed with exit code $LASTEXITCODE"
@@ -82,10 +82,10 @@ if (-not [string]::IsNullOrWhiteSpace($NotesEnFile) -and (Test-Path $NotesEnFile
     $NotesEn = [System.IO.File]::ReadAllText($NotesEnFile, [System.Text.Encoding]::UTF8).Trim()
 }
 if ([string]::IsNullOrWhiteSpace($NotesVi)) {
-    $NotesVi = "- MinImage v$Version - Cai tien hieu nang DX12, do on dinh va trinh cai dat Aero Prism."
+    $NotesVi = "- MinImage v$Version - Cai tien giao dien Photographic Darkroom, hieu nang DX12 va trinh cai dat SFX thuan Rust."
 }
 if ([string]::IsNullOrWhiteSpace($NotesEn)) {
-    $NotesEn = "- MinImage v$Version release with Aero Prism Native Installer and DX12 improvements."
+    $NotesEn = "- MinImage v$Version release with Photographic Darkroom UI, DX12 improvements, and Pure Rust SFX Installer."
 }
 
 $Manifest = [ordered]@{
@@ -105,8 +105,14 @@ $Manifest = [ordered]@{
 
 $ManifestPath = Join-Path $OutDir "latest.json"
 $JsonText = $Manifest | ConvertTo-Json -Depth 4
-[System.IO.File]::WriteAllText($ManifestPath, $JsonText, (New-Object System.Text.UTF8Encoding($false)))
+$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText($ManifestPath, $JsonText, $Utf8NoBom)
 
-Write-Host "Built Aero Prism SFX installer: $Setup ($SizeMb MB)" -ForegroundColor Green
-Write-Host "Generated update manifest:      $ManifestPath" -ForegroundColor Green
+$SumsPath = Join-Path $OutDir "SHA256SUMS.txt"
+$SumsLine = "$Sha256  $FileName`n"
+[System.IO.File]::WriteAllText($SumsPath, $SumsLine, $Utf8NoBom)
+
+Write-Host "Built Pure Rust SFX installer: $Setup ($SizeMb MB)" -ForegroundColor Green
+Write-Host "Generated update manifest:     $ManifestPath" -ForegroundColor Green
+Write-Host "Generated SHA-256 checksums:   $SumsPath" -ForegroundColor Green
 Write-Host "SHA-256: $Sha256" -ForegroundColor DarkCyan

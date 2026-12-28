@@ -12,7 +12,7 @@ fn main() {
         res.set("ProductName", "MinImage Setup");
         res.set(
             "FileDescription",
-            "MinImage — Aero Prism Native DX12 Installer",
+            "MinImage — Native DX12 Installer",
         );
         res.set("CompanyName", "MinImage Studio");
         res.set("LegalCopyright", "MinImage Studio");

@@ -1,5 +1,3 @@
-use std::path::{Path, PathBuf};
-
 use iced::widget::{button, column, container, row, scrollable, text, Space};
 use iced::{Alignment, Element, Length};
 
@@ -100,16 +98,7 @@ pub fn view_welcome_card(app: &MinImageApp) -> Option<Element<'_, Message>> {
     ]
     .spacing(14);
 
-    let existing_recents: Vec<PathBuf> = app
-        .prefs
-        .recent_files
-        .iter()
-        .map(PathBuf::from)
-        .filter(|pb| Path::new(pb).exists())
-        .take(6)
-        .collect();
-
-    if !existing_recents.is_empty() {
+    if !app.recent_verified.is_empty() {
         body = body.push(
             text(lang.t("ẢNH MỞ GẦN ĐÂY", "RECENT PHOTOS"))
                 .size(10.5)
@@ -117,7 +106,7 @@ pub fn view_welcome_card(app: &MinImageApp) -> Option<Element<'_, Message>> {
                 .color(p.text_muted),
         );
         let mut recent_col = column![].spacing(4);
-        for pb in existing_recents {
+        for pb in app.recent_verified.iter().take(6) {
             let name = pb
                 .file_name()
                 .and_then(|s| s.to_str())
@@ -135,7 +124,7 @@ pub fn view_welcome_card(app: &MinImageApp) -> Option<Element<'_, Message>> {
                 .width(Length::Fill)
                 .padding([6, 10])
                 .style(theme::ghost_button(false))
-                .on_press(Message::OpenPath(pb)),
+                .on_press(Message::OpenPath(pb.clone())),
             );
         }
         body = body.push(recent_col);

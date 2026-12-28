@@ -1,4 +1,4 @@
-mod sfx;
+use minimage_installer::sfx;
 
 use std::path::PathBuf;
 use std::time::Instant;
