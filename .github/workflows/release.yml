@@ -68,9 +68,9 @@ jobs:
         run: |
           $prevTag = git describe --tags --abbrev=0 HEAD~1 2>$null
           if ($prevTag) {
-            $autoNotes = (git log "$prevTag..HEAD" --pretty=format:"- %s") -join "`n"
+            $autoNotes = (git log "$prevTag..HEAD" --first-parent --no-merges --pretty=format:"- %s") -join "`n"
           } else {
-            $autoNotes = (git log -n 10 --pretty=format:"- %s") -join "`n"
+            $autoNotes = (git log -n 10 --first-parent --no-merges --pretty=format:"- %s") -join "`n"
           }
           $notesEn = if ([string]::IsNullOrWhiteSpace($env:INPUT_NOTES_EN)) { $autoNotes } else { $env:INPUT_NOTES_EN }
           $notesVi = if ([string]::IsNullOrWhiteSpace($env:INPUT_NOTES_VI)) { $notesEn } else { $env:INPUT_NOTES_VI }
