@@ -3695,7 +3695,7 @@ dependencies = [
 
 [[package]]
 name = "minimage-app"
-version = "2.2.2"
+version = "2.4.0"
 dependencies = [
  "bytemuck",
  "iced",
@@ -3716,7 +3716,7 @@ dependencies = [
 
 [[package]]
 name = "minimage-core"
-version = "2.2.2"
+version = "2.4.0"
 dependencies = [
  "arboard",
  "avif-parse",
@@ -3759,7 +3759,7 @@ dependencies = [
 
 [[package]]
 name = "minimage-installer"
-version = "2.2.2"
+version = "2.4.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.2.17",
