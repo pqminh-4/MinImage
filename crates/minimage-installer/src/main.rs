@@ -8,15 +8,13 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use iced::futures::SinkExt;
-use iced::widget::{
-    button, canvas, checkbox, column, container, mouse_area, row, text, Space, Stack,
-};
+use iced::widget::{button, checkbox, column, container, mouse_area, row, text, Space};
 use iced::{
     stream, window, Alignment, Background, Border, Color, Element, Length, Padding, Size,
     Subscription, Task, Theme,
 };
 
-use crate::ui::{backdrop::AeroBackdropCanvas, icons, theme};
+use crate::ui::{backdrop, icons, theme};
 use crate::win_ops::{
     apply_installer_win32_chrome, default_install_dir, detect_existing_install,
     detect_system_prefers_light, detect_system_prefers_vi, estimate_required_install_bytes,
@@ -528,13 +526,6 @@ fn view(app: &InstallerApp) -> Element<'_, Message> {
         Screen::UninstallConfirm | Screen::Uninstalling | Screen::UninstallFinished
     );
 
-    let bg = canvas(AeroBackdropCanvas {
-        uninstall_tint: uninstall_mode,
-        is_light: app.is_light,
-    })
-    .width(Length::Fill)
-    .height(Length::Fill);
-
     let top_bar = view_top_bar(app, uninstall_mode);
 
     let card_inner: Element<'_, Message> = match &app.screen {
@@ -553,26 +544,36 @@ fn view(app: &InstallerApp) -> Element<'_, Message> {
         .padding(24)
         .style(theme::vision_card);
 
+    let framed_card = container(card)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(Padding {
+            top: 0.0,
+            right: 1.0,
+            bottom: 2.0,
+            left: 1.0,
+        })
+        .style(theme::vision_card_rim);
+
     let foreground = column![
         top_bar,
-        container(card)
+        container(framed_card)
             .width(Length::Fill)
             .height(Length::Fill)
             .padding(Padding {
                 top: 4.0,
-                right: 22.0,
-                bottom: 22.0,
-                left: 22.0,
+                right: 21.0,
+                bottom: 20.0,
+                left: 21.0,
             }),
     ]
     .width(Length::Fill)
     .height(Length::Fill);
 
-    Stack::new()
+    container(foreground)
         .width(Length::Fill)
         .height(Length::Fill)
-        .push(bg)
-        .push(foreground)
+        .style(backdrop::backdrop_container(uninstall_mode))
         .into()
 }
 

@@ -1,6 +1,6 @@
 use iced::gradient::Linear;
 use iced::widget::{button, checkbox, container};
-use iced::{Background, Border, Color, Font, Radians, Shadow, Theme, Vector};
+use iced::{Background, Border, Color, Font, Radians, Shadow, Theme};
 
 pub const FONT_UI: Font = Font::with_name("Inter");
 pub const FONT_MONO: Font = Font::with_name("JetBrains Mono");
@@ -72,40 +72,59 @@ fn satin_vertical(top: Color, bottom: Color) -> Background {
     ))
 }
 
+/// Subtle outer rim giving tactile separation around `vision_card` without using
+/// `Quad.shadow` (which `iced_tiny_skia 0.14.1` draws unclipped during partial damage).
+pub fn vision_card_rim(theme: &Theme) -> container::Style {
+    let light = is_light_theme(theme);
+    container::Style {
+        background: Some(Background::Color(if light {
+            Color::from_rgba(0.10, 0.09, 0.14, 0.045)
+        } else {
+            Color::from_rgba(0.0, 0.0, 0.0, 0.28)
+        })),
+        border: Border {
+            color: if light {
+                Color::from_rgba(0.11, 0.10, 0.14, 0.07)
+            } else {
+                Color::from_rgba(0.0, 0.0, 0.0, 0.36)
+            },
+            width: 1.0,
+            radius: 19.0.into(),
+        },
+        shadow: Shadow::default(),
+        snap: false,
+        text_color: None,
+    }
+}
+
 /// Primary frosted studio card over the Plum Slate + Warm Silver backdrop.
+/// NOTE: `shadow` MUST remain `Shadow::default()` on `iced_tiny_skia 0.14.1`, because its
+/// software `draw_quad` ignores `clip_mask` when blitting shadow pixmaps during partial-damage redraws.
 pub fn vision_card(theme: &Theme) -> container::Style {
     let light = is_light_theme(theme);
     let p = palette(light);
     if light {
         container::Style {
             text_color: Some(p.text_primary),
-            background: Some(Background::Color(Color::from_rgba(0.985, 0.980, 0.968, 0.92))),
+            background: Some(Background::Color(Color::from_rgba(0.985, 0.980, 0.968, 0.94))),
             border: Border {
-                color: Color::from_rgba(0.11, 0.10, 0.14, 0.11),
+                color: Color::from_rgba(0.11, 0.10, 0.14, 0.12),
                 width: 1.0,
                 radius: 18.0.into(),
             },
-            shadow: Shadow {
-                color: Color::from_rgba(0.08, 0.07, 0.12, 0.12),
-                offset: Vector::new(0.0, 10.0),
-                blur_radius: 26.0,
-            },
+            shadow: Shadow::default(),
             snap: false,
         }
     } else {
         container::Style {
             text_color: Some(p.text_primary),
-            background: Some(Background::Color(Color::from_rgba(0.11, 0.11, 0.135, 0.88))),
+            background: Some(Background::Color(Color::from_rgba(0.115, 0.113, 0.14, 0.92))),
             border: Border {
-                color: Color::from_rgba(1.0, 1.0, 1.0, 0.13),
+                color: Color::from_rgba(1.0, 1.0, 1.0, 0.14),
                 width: 1.0,
                 radius: 18.0.into(),
             },
-            shadow: Shadow {
-                color: Color::from_rgba(0.0, 0.0, 0.0, 0.42),
-                offset: Vector::new(0.0, 12.0),
-                blur_radius: 28.0,
-            },
+            shadow: Shadow::default(),
             snap: false,
         }
     }
@@ -459,5 +478,62 @@ pub fn aero_checkbox(theme: &Theme, status: checkbox::Status) -> checkbox::Style
             radius: 5.0.into(),
         },
         text_color: Some(p.text_primary),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::backdrop;
+
+    /// Regression guard for `iced_tiny_skia 0.14.1`: its `draw_quad` ignores `clip_mask` when
+    /// drawing `Quad.shadow`, causing partial-damage redraws (hover / progress ticks) to paint
+    /// an unclipped accumulating black box over the entire installer window.
+    #[test]
+    fn test_tiny_skia_installer_styles_never_emit_quad_shadows() {
+        let themes = [Theme::Dark, Theme::Light];
+        let statuses = [
+            button::Status::Active,
+            button::Status::Hovered,
+            button::Status::Pressed,
+            button::Status::Disabled,
+        ];
+
+        for theme in &themes {
+            for tint in [false, true] {
+                assert_eq!(
+                    backdrop::backdrop_container(tint)(theme).shadow.color.a,
+                    0.0
+                );
+            }
+            assert_eq!(vision_card_rim(theme).shadow.color.a, 0.0);
+            assert_eq!(vision_card(theme).shadow.color.a, 0.0);
+            assert_eq!(inner_glass_card(theme).shadow.color.a, 0.0);
+            assert_eq!(card_hairline(theme).shadow.color.a, 0.0);
+            assert_eq!(
+                badge_pill(Color::WHITE, Color::BLACK, Color::WHITE)(theme)
+                    .shadow
+                    .color
+                    .a,
+                0.0
+            );
+            assert_eq!(
+                check_halo_circle(Color::WHITE, Color::BLACK)(theme)
+                    .shadow
+                    .color
+                    .a,
+                0.0
+            );
+
+            for status in statuses {
+                assert_eq!(luminous_white_cta(theme, status).shadow.color.a, 0.0);
+                assert_eq!(emerald_glass_pill(theme, status).shadow.color.a, 0.0);
+                assert_eq!(glass_chip_button(false)(theme, status).shadow.color.a, 0.0);
+                assert_eq!(glass_chip_button(true)(theme, status).shadow.color.a, 0.0);
+                assert_eq!(ghost_button(theme, status).shadow.color.a, 0.0);
+                assert_eq!(window_close_button(theme, status).shadow.color.a, 0.0);
+                assert_eq!(danger_glass_cta(theme, status).shadow.color.a, 0.0);
+            }
+        }
     }
 }

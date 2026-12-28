@@ -18,7 +18,6 @@ iced = { version = "0.14.0", default-features = false, features = [
     "tiny-skia",
     "crisp",
     "thread-pool",
-    "canvas",
     "svg",
     "image",
     "advanced",
