@@ -170,34 +170,31 @@ mod unit_tests {
         println!("AVIF 320x240 encoded size: {} bytes", avif.bytes.len());
 
         let t_dec = Instant::now();
-        match decode_bytes_fast(
+        let (avif_frame, _) = decode_bytes_fast(
             &avif.bytes,
             Path::new("out.avif"),
             avif.bytes.len() as u64,
             t_dec,
-        ) {
-            Ok((avif_frame, _)) => {
-                assert_eq!((avif_frame.width, avif_frame.height), (320, 240));
-                let t_warm = Instant::now();
-                let (avif_warm, _) = decode_bytes_fast(
-                    &avif.bytes,
-                    Path::new("out.avif"),
-                    avif.bytes.len() as u64,
-                    t_warm,
-                )
-                .expect("WIC hardware AVIF decode (warm)");
-                println!(
-                    "AVIF 320x240 decode: cold {:.2} ms, warm {:.2} ms ({})",
-                    avif_frame.decode_ms, avif_warm.decode_ms, avif_warm.decoder_name
-                );
-            }
-            Err(err) if err.contains("WIC codec unavailable") => {
-                // Headless Windows Server CI runners do not ship the optional Microsoft Store
-                // AV1 Video Extension; ravif encoding & AVIF magic detection already passed above.
-                println!("Skipping OS WIC AVIF decode assertion (extension not installed): {err}");
-            }
-            Err(err) => panic!("Unexpected AVIF decode failure: {err}"),
-        }
+        )
+        .expect("AVIF decode (WIC hardware or rav1d pure-Rust fallback)");
+        assert_eq!((avif_frame.width, avif_frame.height), (320, 240));
+        println!(
+            "AVIF 320x240 decode: {:.2} ms ({})",
+            avif_frame.decode_ms, avif_frame.decoder_name
+        );
+
+        // Explicitly verify pure-Rust rav1d fallback decoder directly (works even without Store codecs!)
+        let rust_avif = crate::decoder::avif_rust::decode_avif_pure_rust(&avif.bytes)
+            .expect("pure-Rust rav1d AVIF fallback decode");
+        assert_eq!((rust_avif.width, rust_avif.height), (320, 240));
+        assert_eq!(rust_avif.decoder_name, "rav1d-avif-rust");
+        assert_eq!(rust_avif.rgba.len(), 320 * 240 * 4);
+        let sample_idx = (200 * 320 + 280) * 4;
+        assert!(
+            rust_avif.rgba[sample_idx] > 180 && rust_avif.rgba[sample_idx + 1] > 160,
+            "Pure-Rust AVIF decoded unexpected color at (280,200): {:?}",
+            &rust_avif.rgba[sample_idx..sample_idx + 4]
+        );
     }
 
     #[test]
@@ -343,6 +340,7 @@ mod unit_tests {
             overwrite: true,
             threads: Some(2),
             full_raw_demosaic: true,
+            develop: None,
             encode: EncodeOptions {
                 format: OutputFormat::Webp,
                 quality: 80.0,
@@ -659,6 +657,7 @@ mod unit_tests {
             overwrite: false,
             threads: Some(2),
             full_raw_demosaic: true,
+            develop: None,
             encode: EncodeOptions {
                 format: OutputFormat::Jpeg,
                 quality: 85.0,
@@ -808,5 +807,101 @@ mod unit_tests {
             detect_format(svg_doc, Path::new("icon.bin")),
             ImageFormatKind::Svg
         );
+    }
+
+    #[test]
+    fn test_batch_develop_preset_and_crop_straighten_cpu() {
+        use crate::gpu::engine::{apply_crop_straighten_cpu, CropStraightenParams};
+
+        // 1. Crop & Straighten: identity preserves exact pixels; 50% center crop yields exact dimensions
+        let rgba = make_synthetic_rgba(100, 80);
+        let (iw, ih, ident) =
+            apply_crop_straighten_cpu(&rgba, 100, 80, &CropStraightenParams::default());
+        assert_eq!((iw, ih), (100, 80));
+        assert_eq!(ident, rgba);
+
+        let crop = CropStraightenParams {
+            left: 0.25,
+            top: 0.25,
+            right: 0.75,
+            bottom: 0.75,
+            straighten_deg: 0.0,
+        };
+        let (cw, ch, cropped) = apply_crop_straighten_cpu(&rgba, 100, 80, &crop);
+        assert_eq!((cw, ch), (50, 40));
+        assert_eq!(cropped.len(), 50 * 40 * 4);
+        // Top-left pixel of 25%..75% crop matches source pixel (25, 20)
+        let src_tl = (20 * 100 + 25) * 4;
+        assert_eq!(&cropped[0..4], &rgba[src_tl..src_tl + 4]);
+
+        // Straighten 12 deg produces valid non-empty rotated center output
+        let straight = CropStraightenParams {
+            straighten_deg: 12.0,
+            ..crop
+        };
+        let (sw, sh, rotated) = apply_crop_straighten_cpu(&rgba, 100, 80, &straight);
+        assert_eq!((sw, sh), (50, 40));
+        assert_ne!(rotated, cropped);
+
+        // 2. Batch Lab applies Develop preset (+1.5 EV brightens mid-gray pixels cleanly)
+        let tmp = std::env::temp_dir().join(format!("minimage_batch_dev_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let gray = [80u8, 80, 80, 255].repeat(32 * 32);
+        let png = encode_rgba_buffer(
+            &gray,
+            32,
+            32,
+            &EncodeOptions {
+                format: OutputFormat::Png,
+                lossless: true,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .bytes;
+        let src_file = tmp.join("midgray.png");
+        std::fs::write(&src_file, &png).unwrap();
+
+        let out_dir = tmp.join("out");
+        let cfg = BatchJobConfig {
+            files: vec![src_file.to_string_lossy().to_string()],
+            output_dir: Some(out_dir.to_string_lossy().to_string()),
+            suffix: "_dev".to_string(),
+            overwrite: true,
+            threads: Some(1),
+            full_raw_demosaic: false,
+            develop: Some(DevelopParams {
+                exposure: 1.2,
+                ..Default::default()
+            }),
+            encode: EncodeOptions {
+                format: OutputFormat::Png,
+                lossless: true,
+                ..Default::default()
+            },
+        };
+        let summary = run_batch_pipeline(
+            "dev-test".to_string(),
+            &cfg,
+            Arc::new(AtomicBool::new(false)),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(summary.succeeded, 1);
+
+        let out_bytes = std::fs::read(out_dir.join("midgray_dev.png")).unwrap();
+        let (decoded, _) = decode_bytes_fast(
+            &out_bytes,
+            Path::new("midgray_dev.png"),
+            out_bytes.len() as u64,
+            Instant::now(),
+        )
+        .unwrap();
+        assert!(
+            (115..=125).contains(&decoded.rgba[0]),
+            "Batch Develop +1.2 EV in linear light should brighten sRGB 80 -> ~119, got {}",
+            decoded.rgba[0]
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

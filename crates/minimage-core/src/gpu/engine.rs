@@ -51,6 +51,88 @@ impl Default for DevelopParams {
     }
 }
 
+impl DevelopParams {
+    pub fn is_identity(&self) -> bool {
+        self.exposure.abs() <= 0.001
+            && self.contrast.abs() <= 0.001
+            && self.highlights.abs() <= 0.001
+            && self.shadows.abs() <= 0.001
+            && self.temperature.abs() <= 0.001
+            && self.tint.abs() <= 0.001
+            && self.saturation.abs() <= 0.001
+            && self.vibrance.abs() <= 0.001
+            && self.vignette.abs() <= 0.001
+    }
+}
+
+/// Non-destructive normalized crop rectangle (`0.0..=1.0`) + fine horizon straighten (`-45°..=+45°`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CropStraightenParams {
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub straighten_deg: f32,
+}
+
+impl Default for CropStraightenParams {
+    fn default() -> Self {
+        Self {
+            left: 0.0,
+            top: 0.0,
+            right: 1.0,
+            bottom: 1.0,
+            straighten_deg: 0.0,
+        }
+    }
+}
+
+impl CropStraightenParams {
+    pub const MIN_SPAN: f32 = 0.05;
+
+    pub fn is_identity(&self) -> bool {
+        self.left <= 0.0005
+            && self.top <= 0.0005
+            && self.right >= 0.9995
+            && self.bottom >= 0.9995
+            && self.straighten_deg.abs() <= 0.01
+    }
+
+    pub fn is_cropped(&self) -> bool {
+        self.left > 0.0005 || self.top > 0.0005 || self.right < 0.9995 || self.bottom < 0.9995
+    }
+
+    pub fn sanitized(&self) -> Self {
+        let mut l = self.left.clamp(0.0, 1.0 - Self::MIN_SPAN);
+        let mut t = self.top.clamp(0.0, 1.0 - Self::MIN_SPAN);
+        let mut r = self.right.clamp(Self::MIN_SPAN, 1.0);
+        let mut b = self.bottom.clamp(Self::MIN_SPAN, 1.0);
+        if r - l < Self::MIN_SPAN {
+            r = (l + Self::MIN_SPAN).min(1.0);
+            l = (r - Self::MIN_SPAN).max(0.0);
+        }
+        if b - t < Self::MIN_SPAN {
+            b = (t + Self::MIN_SPAN).min(1.0);
+            t = (b - Self::MIN_SPAN).max(0.0);
+        }
+        Self {
+            left: l,
+            top: t,
+            right: r,
+            bottom: b,
+            straighten_deg: self.straighten_deg.clamp(-45.0, 45.0),
+        }
+    }
+
+    pub fn output_dimensions(&self, width: u32, height: u32) -> (u32, u32) {
+        let s = self.sanitized();
+        let ow = ((s.right - s.left) * width as f32).round().max(1.0) as u32;
+        let oh = ((s.bottom - s.top) * height as f32).round().max(1.0) as u32;
+        (ow.min(width.max(1)), oh.min(height.max(1)))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MatteCompositeOptions {
@@ -1076,4 +1158,95 @@ fn map_read_buffer(device: &wgpu::Device, buffer: &wgpu::Buffer) -> Result<Vec<u
     let data = slice.get_mapped_range().to_vec();
     buffer.unmap();
     Ok(data)
+}
+
+/// Applies non-destructive fine horizon straighten (`-45°..=+45°`) and normalized crop rectangle
+/// in parallel using bilinear filtering, matching `aero_viewport.wgsl` pixel coordinates 1:1.
+pub fn apply_crop_straighten_cpu(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    params: &CropStraightenParams,
+) -> (u32, u32, Vec<u8>) {
+    use rayon::prelude::*;
+
+    if width == 0 || height == 0 || params.is_identity() {
+        return (width, height, rgba.to_vec());
+    }
+
+    let p = params.sanitized();
+    let (out_w, out_h) = p.output_dimensions(width, height);
+    let sw = width as usize;
+    let sh = height as usize;
+    if rgba.len() < sw.saturating_mul(sh).saturating_mul(4) {
+        return (width, height, rgba.to_vec());
+    }
+
+    let rad = (-p.straighten_deg).to_radians();
+    let cs = rad.cos();
+    let sn = rad.sin();
+    let has_rot = p.straighten_deg.abs() > 0.01;
+
+    let origin_x = p.left * width as f32;
+    let origin_y = p.top * height as f32;
+    let half_w = width as f32 * 0.5;
+    let half_h = height as f32 * 0.5;
+    let ow_usize = out_w as usize;
+
+    let mut out = vec![0u8; ow_usize.saturating_mul(out_h as usize).saturating_mul(4)];
+    out.par_chunks_exact_mut(ow_usize * 4)
+        .enumerate()
+        .for_each(|(oy, row)| {
+            let py = origin_y + oy as f32 + 0.5;
+            for ox in 0..ow_usize {
+                let px = origin_x + ox as f32 + 0.5;
+                let (sx_f, sy_f) = if has_rot {
+                    let rx = px - half_w;
+                    let ry = py - half_h;
+                    (
+                        rx * cs - ry * sn + half_w - 0.5,
+                        rx * sn + ry * cs + half_h - 0.5,
+                    )
+                } else {
+                    (px - 0.5, py - 0.5)
+                };
+
+                let dst = ox * 4;
+                if sx_f < -0.5
+                    || sy_f < -0.5
+                    || sx_f > (width as f32 - 0.5)
+                    || sy_f > (height as f32 - 0.5)
+                {
+                    row[dst..dst + 4].copy_from_slice(&[0, 0, 0, 0]);
+                    continue;
+                }
+
+                let x0 = sx_f.floor().clamp(0.0, (sw - 1) as f32) as usize;
+                let y0 = sy_f.floor().clamp(0.0, (sh - 1) as f32) as usize;
+                let x1 = (x0 + 1).min(sw - 1);
+                let y1 = (y0 + 1).min(sh - 1);
+                let fx = (sx_f - x0 as f32).clamp(0.0, 1.0);
+                let fy = (sy_f - y0 as f32).clamp(0.0, 1.0);
+
+                let i00 = (y0 * sw + x0) * 4;
+                let i10 = (y0 * sw + x1) * 4;
+                let i01 = (y1 * sw + x0) * 4;
+                let i11 = (y1 * sw + x1) * 4;
+
+                let w00 = (1.0 - fx) * (1.0 - fy);
+                let w10 = fx * (1.0 - fy);
+                let w01 = (1.0 - fx) * fy;
+                let w11 = fx * fy;
+
+                for c in 0..4 {
+                    let v = rgba[i00 + c] as f32 * w00
+                        + rgba[i10 + c] as f32 * w10
+                        + rgba[i01 + c] as f32 * w01
+                        + rgba[i11 + c] as f32 * w11;
+                    row[dst + c] = v.round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        });
+
+    (out_w, out_h, out)
 }

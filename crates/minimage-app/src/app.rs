@@ -29,8 +29,8 @@ use minimage_core::decoder::types::{DecodeStage, DecodedFrame, ImageFormatKind};
 use minimage_core::decoder::{decode_bytes_fast, decode_file_fast, resize_rgba_simd};
 use minimage_core::folder::{collect_folder_images, scan_folder_entries_fast};
 use minimage_core::gpu::engine::{
-    apply_develop_cpu, composite_matte_cpu, compute_histogram_cpu, DevelopParams, GpuEngine,
-    MatteCompositeOptions,
+    apply_crop_straighten_cpu, apply_develop_cpu, composite_matte_cpu, compute_histogram_cpu,
+    CropStraightenParams, DevelopParams, GpuEngine, MatteCompositeOptions,
 };
 use minimage_core::metadata::reader::inspect_metadata_file;
 use minimage_core::metadata::scrubber::{scrub_file, scrub_files_batch, ScrubOptions};
@@ -51,14 +51,15 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use crate::i18n::{format_bytes, AppPrefs, ThemeMode};
 use crate::state::{
     AiCutoutDonePayload, AiSharpenDonePayload, AiSharpenStreamEvent, BackendServices, BatchPreset,
-    BatchStreamEvent, CompressionPreviewPayload, DockTool, ExternalSignal, Message, MinImageApp,
-    ModalKind, ModelDownloadStreamEvent, OpenImageResult, SettingsTab, UpdateDownloadStreamEvent,
-    UpdateStatus,
+    BatchStreamEvent, CompressionPreviewPayload, CropAspectPreset, DockTool, ExternalSignal,
+    Message, MinImageApp, ModalKind, ModelDownloadStreamEvent, OpenImageResult, SettingsTab,
+    UpdateDownloadStreamEvent, UpdateStatus,
 };
 use crate::viewport::camera::SpringCamera;
 use crate::viewport::shader_widget::{AeroViewportProgram, ViewportEvent};
 use crate::views;
 use crate::views::modals::build_command_entries;
+use crate::win_frame;
 
 /// Global startup handoff for external Named Pipe / Tray signals and CLI launch config.
 pub static EXTERNAL_RX: OnceLock<Mutex<Option<UnboundedReceiver<ExternalSignal>>>> =
@@ -73,15 +74,19 @@ pub struct InitialLaunchConfig {
     pub qa_open_tool: Option<DockTool>,
     pub qa_open_modal: Option<ModalKind>,
     pub qa_full_bleed: bool,
-    pub qa_light_mode: bool,
+    pub qa_light_mode: Option<bool>,
     pub tray_available: bool,
 }
 
 pub fn boot() -> (MinImageApp, Task<Message>) {
     let mut prefs = AppPrefs::load();
     let launch = INITIAL_LAUNCH.get().cloned().unwrap_or_default();
-    if launch.qa_light_mode {
-        prefs.theme_mode = ThemeMode::Light;
+    if let Some(is_light) = launch.qa_light_mode {
+        prefs.theme_mode = if is_light {
+            ThemeMode::Light
+        } else {
+            ThemeMode::Dark
+        };
     }
 
     let frame_cache = Arc::new(Mutex::new(FrameCache::new(prefs.cache_budget_mb)));
@@ -156,6 +161,9 @@ pub fn boot() -> (MinImageApp, Task<Message>) {
 
         camera,
         develop: DevelopParams::default(),
+        crop: CropStraightenParams::default(),
+        crop_editing: false,
+        crop_aspect: CropAspectPreset::Free,
         split_active: false,
         split_x: 0.5,
         clipping_warn: false,
@@ -194,6 +202,7 @@ pub fn boot() -> (MinImageApp, Task<Message>) {
         sharpen_mode: SharpenMode::Sharpen1x,
         sharpen_strength: 0.85,
         ai_busy: false,
+        pending_ai_unload: false,
         ai_progress: None,
         ai_cancel: None,
         ai_provider_badge: String::new(),
@@ -207,6 +216,7 @@ pub fn boot() -> (MinImageApp, Task<Message>) {
         batch_overwrite: false,
         batch_recursive: false,
         batch_full_raw: true,
+        batch_apply_develop: false,
         batch_busy: false,
         batch_done_count: 0,
         batch_total_count: 0,
@@ -399,10 +409,16 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
         Message::WindowIdResolved(id) => {
             app.window_id = id;
             if let Some(win_id) = id {
-                return window::scale_factor(win_id).map(Message::ScaleFactorResolved);
+                return Task::batch([
+                    window::scale_factor(win_id).map(Message::ScaleFactorResolved),
+                    win_frame::sync_window_chrome(win_id, app.is_light_mode(), || {
+                        Message::ChromeSynced
+                    }),
+                ]);
             }
             Task::none()
         }
+        Message::ChromeSynced => Task::none(),
         Message::ScaleFactorResolved(dpr) => {
             app.camera.dpr = dpr.max(1.0);
             Task::none()
@@ -609,6 +625,20 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
                 app.show_more_popover = false;
                 Task::none()
             }
+            ViewportEvent::CropRectChanged {
+                left,
+                top,
+                right,
+                bottom,
+            } => {
+                app.crop.left = left;
+                app.crop.top = top;
+                app.crop.right = right;
+                app.crop.bottom = bottom;
+                app.crop = app.crop.sanitized();
+                app.crop_aspect = CropAspectPreset::Free;
+                Task::none()
+            }
         },
         Message::CycleFitMode => {
             if app.camera.full_bleed_cover {
@@ -742,6 +772,9 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
             app.matte_dirty = false;
             app.psd_layers.clear();
             app.develop = DevelopParams::default();
+            app.crop = CropStraightenParams::default();
+            app.crop_editing = false;
+            app.crop_aspect = CropAspectPreset::Free;
 
             let svc = Arc::clone(&app.services);
             let path_clone = path.clone();
@@ -824,7 +857,9 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
                 Ok(out) => {
                     let fid = app.next_frame_id();
                     app.current_path = Some(out.path.clone());
-                    app.prefs.record_recent(&out.path.to_string_lossy());
+                    if app.qa_capture_path.is_none() {
+                        app.prefs.record_recent(&out.path.to_string_lossy());
+                    }
                     app.recent_verified
                         .retain(|p| !p.eq_ignore_ascii_case(&out.path));
                     app.recent_verified.insert(0, out.path.clone());
@@ -1233,6 +1268,11 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
             app.prefs.theme_mode = app.prefs.theme_mode.toggle();
             app.prefs.save();
             app.histogram_cache.clear();
+            if let Some(win_id) = app.window_id {
+                return win_frame::sync_window_chrome(win_id, app.is_light_mode(), || {
+                    Message::ChromeSynced
+                });
+            }
             Task::none()
         }
 
@@ -1276,6 +1316,50 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
         Message::ResetDevelop => {
             app.develop = DevelopParams::default();
             refresh_live_histogram(app)
+        }
+        Message::ToggleCropMode => {
+            if !app.has_image() {
+                return Task::none();
+            }
+            app.crop_editing = !app.crop_editing;
+            if app.crop_editing {
+                app.active_tool = DockTool::Viewer;
+                app.right_panel_open = true;
+                app.split_active = false;
+            }
+            Task::none()
+        }
+        Message::SetStraightenDeg(deg) => {
+            app.crop.straighten_deg = deg.clamp(-45.0, 45.0);
+            Task::none()
+        }
+        Message::SetCropAspect(preset) => {
+            app.crop_aspect = preset;
+            if let (Some(target_ratio), Some((_, frame))) = (preset.ratio(), &app.base_frame) {
+                let img_w = frame.width.max(1) as f32;
+                let img_h = frame.height.max(1) as f32;
+                let img_ratio = img_w / img_h;
+                let (cw, ch) = if img_ratio > target_ratio {
+                    (target_ratio / img_ratio, 1.0)
+                } else {
+                    (1.0, img_ratio / target_ratio)
+                };
+                let ml = (1.0 - cw) * 0.5;
+                let mt = (1.0 - ch) * 0.5;
+                app.crop.left = ml;
+                app.crop.top = mt;
+                app.crop.right = 1.0 - ml;
+                app.crop.bottom = 1.0 - mt;
+                app.crop = app.crop.sanitized();
+                app.crop_editing = true;
+            }
+            Task::none()
+        }
+        Message::ResetCrop => {
+            app.crop = CropStraightenParams::default();
+            app.crop_aspect = CropAspectPreset::Free;
+            app.crop_editing = false;
+            Task::none()
         }
         Message::TogglePsdLayer(idx) => {
             if let Some(layer) = app.psd_layers.iter_mut().find(|l| l.index == idx) {
@@ -1358,6 +1442,7 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
             };
             let dev = app.develop.clone();
             let dev_modified = app.is_develop_modified();
+            let crop = app.crop;
             let orientation = camera_transform_orientation(app.camera.rotation_deg, app.camera.flip_h);
             let svc = Arc::clone(&app.services);
             let lang = app.prefs.lang;
@@ -1366,16 +1451,24 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
                 async move {
                     tokio::task::spawn_blocking(move || {
                         let pixels = bake_develop_if_needed(&svc, &frame, &dev, dev_modified);
+                        let (cw, ch, cropped_px): (u32, u32, Cow<'_, [u8]>) = if !crop.is_identity()
+                        {
+                            let (nw, nh, out) =
+                                apply_crop_straighten_cpu(&pixels, frame.width, frame.height, &crop);
+                            (nw, nh, Cow::Owned(out))
+                        } else {
+                            (frame.width, frame.height, pixels)
+                        };
                         let (w, h, final_px): (u32, u32, Cow<'_, [u8]>) = if orientation > 1 {
                             let (nw, nh, rot) = apply_exif_orientation(
-                                pixels.into_owned(),
-                                frame.width,
-                                frame.height,
+                                cropped_px.into_owned(),
+                                cw,
+                                ch,
                                 orientation,
                             );
                             (nw, nh, Cow::Owned(rot))
                         } else {
-                            (frame.width, frame.height, pixels)
+                            (cw, ch, cropped_px)
                         };
                         copy_clean_rgba_to_clipboard(w, h, &final_px)?;
                         Ok(lang
@@ -1408,6 +1501,7 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
             let suggested = format!("{default_stem}_clean.png");
             let dev = app.develop.clone();
             let dev_modified = app.is_develop_modified();
+            let crop = app.crop;
             let orientation = camera_transform_orientation(app.camera.rotation_deg, app.camera.flip_h);
             let svc = Arc::clone(&app.services);
             let lang = app.prefs.lang;
@@ -1428,16 +1522,24 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
                     let dest = handle.path().to_path_buf();
                     tokio::task::spawn_blocking(move || {
                         let pixels = bake_develop_if_needed(&svc, &frame, &dev, dev_modified);
+                        let (cw, ch, cropped_px): (u32, u32, Cow<'_, [u8]>) = if !crop.is_identity()
+                        {
+                            let (nw, nh, out) =
+                                apply_crop_straighten_cpu(&pixels, frame.width, frame.height, &crop);
+                            (nw, nh, Cow::Owned(out))
+                        } else {
+                            (frame.width, frame.height, pixels)
+                        };
                         let (w, h, final_px): (u32, u32, Cow<'_, [u8]>) = if orientation > 1 {
                             let (nw, nh, rot) = apply_exif_orientation(
-                                pixels.into_owned(),
-                                frame.width,
-                                frame.height,
+                                cropped_px.into_owned(),
+                                cw,
+                                ch,
                                 orientation,
                             );
                             (nw, nh, Cow::Owned(rot))
                         } else {
-                            (frame.width, frame.height, pixels)
+                            (cw, ch, cropped_px)
                         };
                         let ext = dest
                             .extension()
@@ -1545,8 +1647,10 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
             let frame = Arc::clone(frame);
             let svc = Arc::clone(&app.services);
             let matte_opts = app.matte_opts.clone();
+            let cancel = Arc::new(AtomicBool::new(false));
             app.ai_seq += 1;
             let aseq = app.ai_seq;
+            app.ai_cancel = Some(Arc::clone(&cancel));
             app.ai_busy = true;
             let ret_path = target_path.clone();
 
@@ -1562,8 +1666,12 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
                                 &frame.rgba,
                                 frame.width,
                                 frame.height,
+                                &cancel,
                             )?
                         };
+                        if cancel.load(Ordering::Relaxed) {
+                            return Err("Cancelled".to_string());
+                        }
                         let comp_rgba = composite_with_gpu_or_cpu(
                             &svc,
                             &frame.rgba,
@@ -1572,6 +1680,9 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
                             frame.height,
                             &matte_opts,
                         );
+                        if cancel.load(Ordering::Relaxed) {
+                            return Err("Cancelled".to_string());
+                        }
                         let composited = Arc::new(DecodedFrame {
                             rgba: Arc::new(comp_rgba),
                             has_alpha: matte_opts.backdrop_mode == 0,
@@ -1594,10 +1705,15 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
             )
         }
         Message::AiRemoveBgDone(aseq, target_path, res) => {
+            if app.pending_ai_unload {
+                app.services.ai_sessions.lock().unload_all();
+                app.pending_ai_unload = false;
+            }
             if aseq != app.ai_seq {
                 return Task::none();
             }
             app.ai_busy = false;
+            app.ai_cancel = None;
             if !app
                 .current_path
                 .as_ref()
@@ -1628,6 +1744,13 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
                         false,
                     )
                 }
+                Err(ref e) if e == "Cancelled" => notify_toast(
+                    app,
+                    app.prefs
+                        .lang
+                        .t("Đã hủy tách nền AI", "AI cutout cancelled"),
+                    false,
+                ),
                 Err(e) => notify_toast(app, e, true),
             }
         }
@@ -1780,6 +1903,10 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
             Task::none()
         }
         Message::AiSharpenStream(aseq, target_path, ev) => {
+            if matches!(ev, AiSharpenStreamEvent::Done(_)) && app.pending_ai_unload {
+                app.services.ai_sessions.lock().unload_all();
+                app.pending_ai_unload = false;
+            }
             if aseq != app.ai_seq {
                 return Task::none();
             }
@@ -2144,6 +2271,10 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
             app.batch_encode.strip_metadata = v;
             Task::none()
         }
+        Message::BatchToggleApplyDevelop(v) => {
+            app.batch_apply_develop = v;
+            Task::none()
+        }
         Message::BatchPickOutputDirDialog => Task::perform(
             async {
                 rfd::AsyncFileDialog::new()
@@ -2172,7 +2303,7 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
             let frame = Arc::clone(frame);
             let opts = app.batch_encode.clone();
             let dev = app.develop.clone();
-            let dev_modified = app.is_develop_modified();
+            let dev_modified = app.batch_apply_develop && app.is_develop_modified();
             let svc = Arc::clone(&app.services);
             app.batch_preview_seq += 1;
             let bpseq = app.batch_preview_seq;
@@ -2251,6 +2382,11 @@ pub fn update(app: &mut MinImageApp, message: Message) -> Task<Message> {
                 overwrite: app.batch_overwrite,
                 threads: None,
                 full_raw_demosaic: app.batch_full_raw,
+                develop: if app.batch_apply_develop && app.is_develop_modified() {
+                    Some(app.develop.clone())
+                } else {
+                    None
+                },
                 encode: app.batch_encode.clone(),
             };
             let cancel = Arc::new(AtomicBool::new(false));
@@ -3005,6 +3141,8 @@ pub fn view(app: &MinImageApp) -> Element<'_, Message> {
             after_frame: app.after_frame.clone(),
             camera: app.camera.clone(),
             develop: app.develop.clone(),
+            crop: app.crop,
+            crop_editing: app.crop_editing,
             split_active: app.split_active,
             split_x: app.split_x,
             clipping_warn: app.clipping_warn,
@@ -3081,6 +3219,10 @@ fn handle_keyboard(app: &mut MinImageApp, ev: keyboard::Event) -> Task<Message> 
             app.show_more_popover = false;
             return Task::none();
         }
+        if app.crop_editing {
+            app.crop_editing = false;
+            return Task::none();
+        }
         if app.is_fullscreen {
             return update(app, Message::ToggleFullscreen);
         }
@@ -3151,6 +3293,7 @@ fn handle_keyboard(app: &mut MinImageApp, ev: keyboard::Event) -> Task<Message> 
                 "b" if no_mod => update(app, Message::ToggleFilmstrip),
                 "j" if no_mod => update(app, Message::ToggleClippingWarn),
                 "r" if no_mod => update(app, Message::RotateCw),
+                "c" if no_mod => update(app, Message::ToggleCropMode),
                 "f" if no_mod => update(app, Message::ToggleFullscreen),
                 _ => Task::none(),
             }
@@ -3196,6 +3339,9 @@ pub(crate) fn reset_to_home(app: &mut MinImageApp, release_caches: bool) {
     app.thumb_failed.clear();
 
     app.develop = DevelopParams::default();
+    app.crop = CropStraightenParams::default();
+    app.crop_editing = false;
+    app.crop_aspect = CropAspectPreset::Free;
     app.split_active = false;
     app.split_x = 0.5;
     app.clipping_warn = false;
@@ -3233,6 +3379,10 @@ pub(crate) fn reset_to_home(app: &mut MinImageApp, release_caches: bool) {
         app.services.frame_cache.lock().clear();
         if let Some(mut sessions) = app.services.ai_sessions.try_lock() {
             sessions.unload_all();
+            app.pending_ai_unload = false;
+        } else {
+            // Worker currently holds ai_sessions lock: defer unload until worker finishes
+            app.pending_ai_unload = true;
         }
     }
 }

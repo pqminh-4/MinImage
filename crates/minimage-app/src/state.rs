@@ -16,7 +16,9 @@ use minimage_core::cache::prefetch::PrefetchManager;
 use minimage_core::cache::thumb_cache::ThumbCache;
 use minimage_core::decoder::types::{DecodedFrame, PsdLayerSummary};
 use minimage_core::folder::FolderItemEntry;
-use minimage_core::gpu::engine::{DevelopParams, GpuEngine, HistogramData, MatteCompositeOptions};
+use minimage_core::gpu::engine::{
+    CropStraightenParams, DevelopParams, GpuEngine, HistogramData, MatteCompositeOptions,
+};
 use minimage_core::gpu::probe::GpuEngineInfo;
 use minimage_core::metadata::reader::MetadataSummary;
 use minimage_core::metadata::scrubber::ScrubResult;
@@ -85,6 +87,29 @@ pub enum BatchPreset {
     AvifMaxSave,
     Social2k,
     LosslessPng,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CropAspectPreset {
+    Free,
+    Square1x1,
+    Ratio4x3,
+    Ratio3x2,
+    Ratio16x9,
+    Ratio4x5,
+}
+
+impl CropAspectPreset {
+    pub fn ratio(self) -> Option<f32> {
+        match self {
+            Self::Free => None,
+            Self::Square1x1 => Some(1.0),
+            Self::Ratio4x3 => Some(4.0 / 3.0),
+            Self::Ratio3x2 => Some(3.0 / 2.0),
+            Self::Ratio16x9 => Some(16.0 / 9.0),
+            Self::Ratio4x5 => Some(4.0 / 5.0),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -167,6 +192,7 @@ pub struct BackendServices {
 pub enum Message {
     // Window & Lifecycle
     WindowIdResolved(Option<window::Id>),
+    ChromeSynced,
     ScaleFactorResolved(f32),
     WindowEvent(window::Id, window::Event),
     External(ExternalSignal),
@@ -237,6 +263,10 @@ pub enum Message {
     SetVibrance(f32),
     SetVignette(f32),
     ResetDevelop,
+    ToggleCropMode,
+    SetStraightenDeg(f32),
+    SetCropAspect(CropAspectPreset),
+    ResetCrop,
     TogglePsdLayer(usize),
     PsdRendered(u64, PathBuf, Result<Arc<DecodedFrame>, String>),
 
@@ -292,6 +322,7 @@ pub enum Message {
     BatchToggleRecursive(bool),
     BatchToggleFullRaw(bool),
     BatchToggleStripMetadata(bool),
+    BatchToggleApplyDevelop(bool),
     BatchPickOutputDirDialog,
     BatchOutputDirPicked(Option<PathBuf>),
     BatchRunPreview,
@@ -424,9 +455,12 @@ pub struct MinImageApp {
     pub thumb_inflight: HashSet<PathBuf>,
     pub thumb_failed: HashSet<PathBuf>,
 
-    // Viewport camera & live develop
+    // Viewport camera, live develop & non-destructive crop/straighten
     pub camera: SpringCamera,
     pub develop: DevelopParams,
+    pub crop: CropStraightenParams,
+    pub crop_editing: bool,
+    pub crop_aspect: CropAspectPreset,
     pub split_active: bool,
     pub split_x: f32,
     pub clipping_warn: bool,
@@ -459,6 +493,7 @@ pub struct MinImageApp {
     pub sharpen_mode: SharpenMode,
     pub sharpen_strength: f32,
     pub ai_busy: bool,
+    pub pending_ai_unload: bool,
     pub ai_progress: Option<AiTileProgress>,
     pub ai_cancel: Option<Arc<AtomicBool>>,
     pub ai_provider_badge: String,
@@ -473,6 +508,7 @@ pub struct MinImageApp {
     pub batch_overwrite: bool,
     pub batch_recursive: bool,
     pub batch_full_raw: bool,
+    pub batch_apply_develop: bool,
     pub batch_busy: bool,
     pub batch_done_count: usize,
     pub batch_total_count: usize,
@@ -732,14 +768,10 @@ impl MinImageApp {
     }
 
     pub fn is_develop_modified(&self) -> bool {
-        self.develop.exposure.abs() > 0.001
-            || self.develop.contrast.abs() > 0.001
-            || self.develop.highlights.abs() > 0.001
-            || self.develop.shadows.abs() > 0.001
-            || self.develop.temperature.abs() > 0.001
-            || self.develop.tint.abs() > 0.001
-            || self.develop.saturation.abs() > 0.001
-            || self.develop.vibrance.abs() > 0.001
-            || self.develop.vignette.abs() > 0.001
+        !self.develop.is_identity()
+    }
+
+    pub fn is_crop_modified(&self) -> bool {
+        !self.crop.is_identity()
     }
 }

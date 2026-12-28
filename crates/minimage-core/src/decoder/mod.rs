@@ -1,3 +1,4 @@
+pub mod avif_rust;
 pub mod fast_raster;
 pub mod format;
 pub mod orientation;
@@ -13,6 +14,7 @@ use std::time::Instant;
 
 use memmap2::Mmap;
 
+use crate::decoder::avif_rust::decode_avif_pure_rust;
 use crate::decoder::fast_raster::{
     decode_generic_fast, decode_jpeg_fast, decode_jxl_fast, decode_png_fast, decode_svg_fast,
     decode_webp_fast,
@@ -70,7 +72,8 @@ pub fn decode_bytes_fast(
         ImageFormatKind::Png => decode_png_fast(bytes)?,
         ImageFormatKind::WebP => decode_webp_fast(bytes)?,
         ImageFormatKind::Heic => decode_via_windows_wic(bytes, "wic-heic-hw")?,
-        ImageFormatKind::Avif => decode_via_windows_wic(bytes, "wic-avif-hw")?,
+        ImageFormatKind::Avif => decode_via_windows_wic(bytes, "wic-avif-hw")
+            .or_else(|_| decode_avif_pure_rust(bytes))?,
         ImageFormatKind::Raw => {
             let (out, stage2) = decode_raw_stage1(bytes, path)?;
             has_stage2_raw = stage2;

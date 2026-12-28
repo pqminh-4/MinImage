@@ -3,9 +3,10 @@ use iced::widget::canvas::{self, Frame, Geometry};
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme};
 
 /// Renders MinImage's calm 2-tone diagonal Plum Slate + Warm Silver backdrop
-/// in pure tiny-skia (zero alpine silhouettes, zero neon glow orbs, 100% crash-proof).
+/// in pure tiny-skia for both Photographic Darkroom (`#121215`) and Warm Gallery Light (`#F6F5F3`).
 pub struct AeroBackdropCanvas {
     pub uninstall_tint: bool,
+    pub is_light: bool,
 }
 
 impl<Message> canvas::Program<Message> for AeroBackdropCanvas {
@@ -28,7 +29,21 @@ impl<Message> canvas::Program<Message> for AeroBackdropCanvas {
         let cw = w / cols as f32 + 1.0;
         let ch = h / rows as f32 + 1.0;
 
-        let (c_tl, c_mid, c_br) = if self.uninstall_tint {
+        let (c_tl, c_mid, c_br) = if self.is_light {
+            if self.uninstall_tint {
+                (
+                    (0.955_f32, 0.895_f32, 0.905_f32),
+                    (0.960_f32, 0.953_f32, 0.942_f32),
+                    (0.945_f32, 0.915_f32, 0.895_f32),
+                )
+            } else {
+                (
+                    (0.912_f32, 0.888_f32, 0.948_f32), // Soft Plum Mist
+                    (0.964_f32, 0.960_f32, 0.952_f32), // Warm Gallery Porcelain (#F6F5F3)
+                    (0.942_f32, 0.916_f32, 0.885_f32), // Warm Silver-Sand
+                )
+            }
+        } else if self.uninstall_tint {
             (
                 (0.145_f32, 0.088_f32, 0.112_f32),
                 (0.075_f32, 0.074_f32, 0.086_f32),

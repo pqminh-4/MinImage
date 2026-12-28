@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -16,19 +17,28 @@ use crate::app_data_dir;
 pub const DEFAULT_MANIFEST_URL: &str =
     "https://github.com/pqminh-4/MinImage/releases/latest/download/latest.json";
 
+/// Strictly pinned repository Releases prefix on `github.com` (lowercase).
+const OFFICIAL_GITHUB_RELEASES_PREFIX: &str = "/pqminh-4/minimage/releases/";
+
+/// Optional compile-time pinned Ed25519 verifying key (64 hex chars = 32 bytes).
+/// Provision via `MINIMAGE_UPDATE_PUBKEY` env var at build time (set by GitHub Actions release workflow).
+pub const COMPILED_UPDATE_PUBLIC_KEY_HEX: Option<&str> = option_env!("MINIMAGE_UPDATE_PUBKEY");
+
+/// Domain separation prefix for canonical Ed25519 signing of `latest.json`.
+const MANIFEST_SIGNING_DOMAIN: &[u8] = b"MinImage-Update-Manifest-v1\n";
+
 /// Minimum interval between automatic background update checks (12 hours).
 pub const AUTO_CHECK_INTERVAL_SECS: i64 = 12 * 3600;
 
 /// Safety cap for downloaded installer binary (512 MB).
 const MAX_INSTALLER_BYTES: u64 = 512 * 1024 * 1024;
 
-/// Strictly trusted GitHub Releases HTTPS hosts for manifest & installer downloads (and redirects).
-const TRUSTED_GITHUB_HOSTS: &[&str] = &[
-    "github.com",
+/// Official GitHub Releases signed CDN redirect hosts (never accepted as unredirected primary URLs
+/// unless explicitly redirected from `github.com/pqminh-4/MinImage/releases/`).
+const TRUSTED_RELEASE_CDN_HOSTS: &[&str] = &[
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
     "github-releases.githubusercontent.com",
-    "raw.githubusercontent.com",
 ];
 
 // ── Public Data Types ───────────────────────────────────────────────────────
@@ -150,6 +160,9 @@ pub struct UpdateReleaseInfo {
     #[serde(default)]
     pub release_page_url: String,
     pub windows_x64: WindowsInstallerAsset,
+    /// Detached Ed25519 signature (128 hex chars = 64 bytes) over canonical manifest fields.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature_ed25519: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -197,12 +210,62 @@ pub fn is_auto_check_due(last_check_unix: i64, now_unix: i64) -> bool {
     now_unix.saturating_sub(last_check_unix) >= AUTO_CHECK_INTERVAL_SECS
 }
 
-// ── Security Validators ─────────────────────────────────────────────────────
+/// Resolves the active pinned Ed25519 public key (64 hex chars) for verifying `latest.json`.
+/// Runtime `MINIMAGE_UPDATE_PUBKEY` override is honored ONLY alongside `MINIMAGE_UPDATE_URL` (local QA).
+pub fn active_update_public_key_hex() -> Option<String> {
+    let (_, is_custom_url) = active_manifest_url();
+    if is_custom_url {
+        if let Ok(k) = std::env::var("MINIMAGE_UPDATE_PUBKEY") {
+            let trimmed = k.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    COMPILED_UPDATE_PUBLIC_KEY_HEX
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
 
-/// Validates that an update manifest or installer URL uses HTTPS on a trusted GitHub Releases host.
-/// Localhost HTTP (`127.0.0.1` / `localhost`) is permitted strictly when `allow_local_http` is set
-/// (unit tests or explicit `MINIMAGE_UPDATE_URL` local QA override).
+// ── Security Validators & Ed25519 Manifest Signing ──────────────────────────
+
+fn is_official_github_releases_url(parsed: &reqwest::Url) -> bool {
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return false;
+    }
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    if !host.eq_ignore_ascii_case("github.com") {
+        return false;
+    }
+    let lower_path = parsed.path().to_ascii_lowercase();
+    if lower_path.contains("..") || lower_path.contains("%2e") || lower_path.contains('\\') {
+        return false;
+    }
+    lower_path.starts_with(OFFICIAL_GITHUB_RELEASES_PREFIX)
+}
+
+/// Validates an initial manifest, release page, or installer asset URL:
+/// strictly requires `https://github.com/pqminh-4/MinImage/releases/...` (no arbitrary repos,
+/// no `raw.githubusercontent.com`, no untrusted hosts).
+/// Localhost HTTP (`127.0.0.1` / `localhost`) is permitted strictly when `allow_local_http` is set.
 pub fn validate_update_url(raw_url: &str, allow_local_http: bool) -> Result<reqwest::Url, String> {
+    validate_update_url_inner(raw_url, allow_local_http, false)
+}
+
+/// Validates an HTTP redirect target during manifest/installer fetch:
+/// allows `github.com/pqminh-4/MinImage/releases/...` AND GitHub's official signed CDN hosts.
+fn validate_redirect_url(raw_url: &str, allow_local_http: bool) -> Result<reqwest::Url, String> {
+    validate_update_url_inner(raw_url, allow_local_http, true)
+}
+
+fn validate_update_url_inner(
+    raw_url: &str,
+    allow_local_http: bool,
+    allow_release_cdn: bool,
+) -> Result<reqwest::Url, String> {
     let parsed =
         reqwest::Url::parse(raw_url).map_err(|e| format!("Invalid update URL '{raw_url}': {e}"))?;
     let scheme = parsed.scheme();
@@ -224,13 +287,113 @@ pub fn validate_update_url(raw_url: &str, allow_local_http: bool) -> Result<reqw
         ));
     }
 
-    if !TRUSTED_GITHUB_HOSTS.iter().any(|allowed| *allowed == host) {
-        return Err(format!(
-            "Blocked untrusted update host '{host}' (expected GitHub Releases CDN)"
-        ));
+    if is_official_github_releases_url(&parsed) {
+        return Ok(parsed);
     }
 
-    Ok(parsed)
+    if allow_release_cdn
+        && TRUSTED_RELEASE_CDN_HOSTS
+            .iter()
+            .any(|allowed| *allowed == host)
+    {
+        return Ok(parsed);
+    }
+
+    Err(format!(
+        "Blocked untrusted update URL '{raw_url}' (must be under https://github.com/pqminh-4/MinImage/releases/)"
+    ))
+}
+
+fn decode_hex_fixed<const N: usize>(hex: &str, label: &str) -> Result<[u8; N], String> {
+    let clean = hex.trim();
+    if clean.len() != N * 2 {
+        return Err(format!(
+            "Invalid {label} length: expected {} hex chars, got {}",
+            N * 2,
+            clean.len()
+        ));
+    }
+    let mut out = [0u8; N];
+    let bytes = clean.as_bytes();
+    for i in 0..N {
+        let hi = hex_nibble(bytes[i * 2])
+            .ok_or_else(|| format!("Invalid hex character in {label}"))?;
+        let lo = hex_nibble(bytes[i * 2 + 1])
+            .ok_or_else(|| format!("Invalid hex character in {label}"))?;
+        out[i] = (hi << 4) | lo;
+    }
+    Ok(out)
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Builds the exact domain-separated canonical byte buffer signed by Ed25519 for `latest.json`.
+pub fn canonical_manifest_signing_bytes(info: &UpdateReleaseInfo) -> Vec<u8> {
+    let mut buf = Vec::with_capacity(512);
+    buf.extend_from_slice(MANIFEST_SIGNING_DOMAIN);
+
+    let push_str = |b: &mut Vec<u8>, s: &str| {
+        b.extend_from_slice(&(s.len() as u32).to_le_bytes());
+        b.extend_from_slice(s.as_bytes());
+    };
+
+    push_str(&mut buf, info.version.trim());
+    push_str(&mut buf, info.published_at.trim());
+    push_str(
+        &mut buf,
+        info.min_supported_version.as_deref().unwrap_or("").trim(),
+    );
+    push_str(&mut buf, &info.notes_vi);
+    push_str(&mut buf, &info.notes_en);
+    push_str(&mut buf, info.release_page_url.trim());
+    push_str(&mut buf, info.windows_x64.url.trim());
+    push_str(&mut buf, &info.windows_x64.sha256.trim().to_ascii_lowercase());
+    buf.extend_from_slice(&info.windows_x64.size_bytes.to_le_bytes());
+    push_str(&mut buf, info.windows_x64.file_name.trim());
+    buf
+}
+
+/// Signs an [`UpdateReleaseInfo`] manifest with a 32-byte hex Ed25519 secret seed.
+pub fn sign_manifest_ed25519(
+    info: &UpdateReleaseInfo,
+    secret_key_hex: &str,
+) -> Result<String, String> {
+    let seed = decode_hex_fixed::<32>(secret_key_hex, "Ed25519 secret key")?;
+    let signing_key = SigningKey::from_bytes(&seed);
+    let msg = canonical_manifest_signing_bytes(info);
+    let sig: Signature = signing_key.sign(&msg);
+    Ok(format_digest_hex(&sig.to_bytes()))
+}
+
+/// Strictly verifies `info.signature_ed25519` against a 32-byte hex Ed25519 public key.
+pub fn verify_manifest_signature(
+    info: &UpdateReleaseInfo,
+    public_key_hex: &str,
+) -> Result<(), String> {
+    let pk_bytes = decode_hex_fixed::<32>(public_key_hex, "Ed25519 public key")?;
+    let verifying_key = VerifyingKey::from_bytes(&pk_bytes)
+        .map_err(|e| format!("Invalid Ed25519 verifying key: {e}"))?;
+
+    let sig_hex = info
+        .signature_ed25519
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Update manifest is missing required Ed25519 signature".to_string())?;
+    let sig_bytes = decode_hex_fixed::<64>(sig_hex, "Ed25519 manifest signature")?;
+    let signature = Signature::from_bytes(&sig_bytes);
+
+    let msg = canonical_manifest_signing_bytes(info);
+    verifying_key
+        .verify_strict(&msg, &signature)
+        .map_err(|_| "Update manifest Ed25519 signature verification failed (tampered or untrusted)".to_string())
 }
 
 /// Ensures installer filename is a plain `.exe` basename with zero path traversal risk.
@@ -275,7 +438,7 @@ fn build_secure_client(allow_local_http: bool, total_timeout: Option<Duration>) 
         if attempt.previous().len() >= 8 {
             return attempt.error("Too many update redirects");
         }
-        if let Err(err) = validate_update_url(attempt.url().as_str(), allow_local_http) {
+        if let Err(err) = validate_redirect_url(attempt.url().as_str(), allow_local_http) {
             return attempt.error(err);
         }
         attempt.follow()
@@ -330,7 +493,8 @@ pub async fn check_for_update_from_url(
         .await
         .map_err(|e| format!("Failed reading update manifest: {e}"))?;
 
-    evaluate_manifest_json(current_version, &body, allow_local_http)
+    let pubkey = active_update_public_key_hex();
+    evaluate_manifest_json_with_key(current_version, &body, allow_local_http, pubkey.as_deref())
 }
 
 pub fn evaluate_manifest_json(
@@ -338,16 +502,47 @@ pub fn evaluate_manifest_json(
     manifest_json: &str,
     allow_local_http: bool,
 ) -> Result<UpdateCheckOutcome, String> {
+    let pubkey = active_update_public_key_hex();
+    evaluate_manifest_json_with_key(
+        current_version,
+        manifest_json,
+        allow_local_http,
+        pubkey.as_deref(),
+    )
+}
+
+pub fn evaluate_manifest_json_with_key(
+    current_version: &str,
+    manifest_json: &str,
+    allow_local_http: bool,
+    required_pubkey_hex: Option<&str>,
+) -> Result<UpdateCheckOutcome, String> {
     let info: UpdateReleaseInfo = serde_json::from_str(manifest_json)
         .map_err(|e| format!("Invalid update manifest JSON: {e}"))?;
 
     let current_sv = SemVer::parse(current_version)?;
     let remote_sv = SemVer::parse(&info.version)?;
 
-    // Validate installer payload metadata eagerly so broken manifests never surface to users
+    // Validate installer payload metadata & release page URL eagerly
     let _ = validate_update_url(&info.windows_x64.url, allow_local_http)?;
+    if !info.release_page_url.trim().is_empty() {
+        let _ = validate_update_url(&info.release_page_url, allow_local_http)?;
+    }
     let _ = validate_installer_filename(&info.windows_x64.file_name)?;
     let _ = validate_sha256_hex(&info.windows_x64.sha256)?;
+
+    // Fail-closed Ed25519 manifest signature verification whenever a pinned public key is configured
+    if let Some(pubkey) = required_pubkey_hex {
+        verify_manifest_signature(&info, pubkey)?;
+    } else if let Some(sig) = info
+        .signature_ed25519
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        // Even in unsigned dev mode, reject syntactically malformed signature fields
+        let _ = decode_hex_fixed::<64>(sig, "Ed25519 manifest signature")?;
+    }
 
     if remote_sv > current_sv {
         Ok(UpdateCheckOutcome::Available(info))
@@ -698,14 +893,45 @@ mod tests {
     fn test_url_allowlist_and_filename_security() {
         assert!(validate_update_url(DEFAULT_MANIFEST_URL, false).is_ok());
         assert!(validate_update_url(
+            "https://github.com/pqminh-4/MinImage/releases/download/v2.3.0/MinImage_2.3.0_x64-setup.exe",
+            false
+        )
+        .is_ok());
+        // CDN hosts are allowed ONLY on verified HTTP redirects, never as primary manifest/asset URLs
+        assert!(validate_update_url(
+            "https://objects.githubusercontent.com/github-production-release-asset/foo.exe",
+            false
+        )
+        .is_err());
+        assert!(validate_redirect_url(
             "https://objects.githubusercontent.com/github-production-release-asset/foo.exe",
             false
         )
         .is_ok());
-        // Reject insecure HTTP or untrusted hosts
-        assert!(validate_update_url("http://github.com/pqminh-4/MinImage/latest.json", false).is_err());
+        // Block other GitHub repos, raw.githubusercontent.com, path traversal, insecure HTTP, untrusted hosts
+        assert!(validate_update_url(
+            "https://github.com/other-user/MinImage/releases/latest/download/latest.json",
+            false
+        )
+        .is_err());
+        assert!(validate_update_url(
+            "https://github.com/pqminh-4/MinImage/releases/../../evil/repo/releases/latest.json",
+            false
+        )
+        .is_err());
+        assert!(validate_update_url(
+            "https://raw.githubusercontent.com/pqminh-4/MinImage/main/latest.json",
+            false
+        )
+        .is_err());
+        assert!(validate_redirect_url(
+            "https://raw.githubusercontent.com/pqminh-4/MinImage/main/latest.json",
+            false
+        )
+        .is_err());
+        assert!(validate_update_url("http://github.com/pqminh-4/MinImage/releases/latest.json", false).is_err());
         assert!(validate_update_url("https://evil.example.com/MinImage_setup.exe", false).is_err());
-        assert!(validate_update_url("https://github.com.evil.org/latest.json", false).is_err());
+        assert!(validate_update_url("https://github.com.evil.org/pqminh-4/MinImage/releases/latest.json", false).is_err());
         assert!(validate_update_url("http://127.0.0.1:8080/latest.json", false).is_err());
         assert!(validate_update_url("http://127.0.0.1:8080/latest.json", true).is_ok());
 
@@ -715,6 +941,53 @@ mod tests {
         assert!(validate_installer_filename(r"sub\setup.exe").is_err());
         assert!(validate_installer_filename("MinImage.msi").is_err());
         assert!(validate_installer_filename("").is_err());
+    }
+
+    #[test]
+    fn test_ed25519_manifest_signature_verify_and_tamper_rejection() {
+        let seed_bytes = [0x42u8; 32];
+        let signing_key = SigningKey::from_bytes(&seed_bytes);
+        let secret_hex = format_digest_hex(&seed_bytes);
+        let pubkey_hex = format_digest_hex(&signing_key.verifying_key().to_bytes());
+
+        let mut info = UpdateReleaseInfo {
+            version: "2.4.0".to_string(),
+            published_at: "2026-12-28T10:00:00Z".to_string(),
+            min_supported_version: Some("2.0.0".to_string()),
+            notes_vi: "- Bảo mật OTA Ed25519".to_string(),
+            notes_en: "- Ed25519 OTA manifest verification".to_string(),
+            release_page_url: "https://github.com/pqminh-4/MinImage/releases/tag/v2.4.0".to_string(),
+            windows_x64: WindowsInstallerAsset {
+                url: "https://github.com/pqminh-4/MinImage/releases/download/v2.4.0/MinImage_2.4.0_x64-setup.exe".to_string(),
+                sha256: "c".repeat(64),
+                size_bytes: 24_500_000,
+                file_name: "MinImage_2.4.0_x64-setup.exe".to_string(),
+            },
+            signature_ed25519: None,
+        };
+
+        // 1. Unsigned manifest MUST be rejected when a verifying key is active
+        let unsigned_json = serde_json::to_string(&info).unwrap();
+        assert!(evaluate_manifest_json_with_key("2.2.2", &unsigned_json, false, Some(&pubkey_hex)).is_err());
+
+        // 2. Signed manifest MUST verify cleanly
+        let sig_hex = sign_manifest_ed25519(&info, &secret_hex).unwrap();
+        info.signature_ed25519 = Some(sig_hex);
+        let signed_json = serde_json::to_string(&info).unwrap();
+        match evaluate_manifest_json_with_key("2.2.2", &signed_json, false, Some(&pubkey_hex)).unwrap() {
+            UpdateCheckOutcome::Available(parsed) => assert_eq!(parsed.version, "2.4.0"),
+            _ => panic!("Expected Available outcome for signed manifest"),
+        }
+
+        // 3. Tampering ANY field (e.g. sha256 or notes) MUST fail signature verification
+        let mut tampered = info.clone();
+        tampered.windows_x64.sha256 = "d".repeat(64);
+        let tampered_json = serde_json::to_string(&tampered).unwrap();
+        assert!(evaluate_manifest_json_with_key("2.2.2", &tampered_json, false, Some(&pubkey_hex)).is_err());
+
+        // 4. Wrong public key MUST fail verification
+        let wrong_pk = format_digest_hex(&SigningKey::from_bytes(&[0x99u8; 32]).verifying_key().to_bytes());
+        assert!(evaluate_manifest_json_with_key("2.2.2", &signed_json, false, Some(&wrong_pk)).is_err());
     }
 
     #[test]
@@ -817,6 +1090,7 @@ mod tests {
                 size_bytes: payload.len() as u64,
                 file_name: name.to_string(),
             },
+            signature_ed25519: None,
         };
 
         // Case 1: Valid SHA-256 download succeeds and emits progress

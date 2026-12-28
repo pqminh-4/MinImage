@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use fast_image_resize::images::{Image, ImageRef};
@@ -28,7 +29,11 @@ pub fn run_remove_bg_mask(
     rgba: &[u8],
     width: u32,
     height: u32,
+    cancel_flag: &AtomicBool,
 ) -> Result<RemoveBgMaskOutput, String> {
+    if cancel_flag.load(Ordering::Relaxed) {
+        return Err("Cancelled".to_string());
+    }
     let started = Instant::now();
     let spec = find_model_spec(model_id)
         .ok_or_else(|| format!("Unknown background removal model: {model_id}"))?;
@@ -36,6 +41,9 @@ pub fn run_remove_bg_mask(
 
     // 1. AVX2 SIMD resize to model input resolution (320x320 or 1024x1024)
     let resized = resize_rgba_simd(rgba, width, height, target, target)?;
+    if cancel_flag.load(Ordering::Relaxed) {
+        return Err("Cancelled".to_string());
+    }
 
     // 2. Build NCHW [1, 3, target, target] normalized float32 tensor
     let hw = (target as usize) * (target as usize);
@@ -62,14 +70,26 @@ pub fn run_remove_bg_mask(
     ))
     .map_err(|e| format!("Failed creating AI matting tensor: {e}"))?;
 
+    if cancel_flag.load(Ordering::Relaxed) {
+        return Err("Cancelled".to_string());
+    }
+
     // 3. Run offline ONNX inference (DirectML GPU or CPU fallback)
     let loaded = sessions.get_or_load(models_dir, model_id)?;
     let provider_label = loaded.provider_label.clone();
+
+    if cancel_flag.load(Ordering::Relaxed) {
+        return Err("Cancelled".to_string());
+    }
 
     let outputs = loaded
         .session
         .run(ort::inputs![input_tensor])
         .map_err(|e| format!("ONNX background removal inference failed: {e}"))?;
+
+    if cancel_flag.load(Ordering::Relaxed) {
+        return Err("Cancelled".to_string());
+    }
 
     let (shape, raw_out) = outputs[0]
         .try_extract_tensor::<f32>()

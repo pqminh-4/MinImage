@@ -203,3 +203,8 @@ pub const HOME: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
   <path d="M3 10.5L12 3l9 7.5"/>
   <path d="M5.5 9.5V20a1 1 0 0 0 1 1H10v-5.5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1V21h3.5a1 1 0 0 0 1-1V9.5"/>
 </svg>"##;
+
+pub const CROP: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M6.5 2.5v13a2 2 0 0 0 2 2h13"/>
+  <path d="M2.5 6.5h13a2 2 0 0 1 2 2v13"/>
+</svg>"##;

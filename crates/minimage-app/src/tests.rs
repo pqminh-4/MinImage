@@ -12,14 +12,14 @@ use minimage_core::cache::frame_cache::FrameCache;
 use minimage_core::cache::prefetch::PrefetchManager;
 use minimage_core::decoder::types::{DecodeStage, DecodedFrame, ImageFormatKind};
 use minimage_core::folder::FolderItemEntry;
-use minimage_core::gpu::engine::{DevelopParams, MatteCompositeOptions};
+use minimage_core::gpu::engine::{CropStraightenParams, DevelopParams, MatteCompositeOptions};
 use parking_lot::Mutex;
 
 use crate::app::{camera_transform_orientation, update};
 use crate::i18n::{AppPrefs, Lang, ThemeMode};
 use crate::state::{
-    BackendServices, BatchPreset, DockTool, Message, MinImageApp, ModalKind, OpenImageResult,
-    SettingsTab, UpdateStatus,
+    BackendServices, BatchPreset, CropAspectPreset, DockTool, Message, MinImageApp, ModalKind,
+    OpenImageResult, SettingsTab, UpdateStatus,
 };
 use crate::viewport::camera::SpringCamera;
 
@@ -108,6 +108,9 @@ fn make_test_app() -> MinImageApp {
 
         camera: SpringCamera::default(),
         develop: DevelopParams::default(),
+        crop: CropStraightenParams::default(),
+        crop_editing: false,
+        crop_aspect: CropAspectPreset::Free,
         split_active: false,
         split_x: 0.5,
         clipping_warn: false,
@@ -137,6 +140,7 @@ fn make_test_app() -> MinImageApp {
         sharpen_mode: SharpenMode::Sharpen1x,
         sharpen_strength: 0.85,
         ai_busy: false,
+        pending_ai_unload: false,
         ai_progress: None,
         ai_cancel: None,
         ai_provider_badge: String::new(),
@@ -150,6 +154,7 @@ fn make_test_app() -> MinImageApp {
         batch_overwrite: false,
         batch_recursive: false,
         batch_full_raw: true,
+        batch_apply_develop: false,
         batch_busy: false,
         batch_done_count: 0,
         batch_total_count: 0,
@@ -411,6 +416,7 @@ fn test_updater_skip_version_and_manual_override() {
             size_bytes: 23_000_000,
             file_name: "MinImage_2.1.0_x64-setup.exe".to_string(),
         },
+        signature_ed25519: None,
     };
 
     // Background auto-check finds 2.1.0 -> shows subtle badge without forcefully opening modal
@@ -538,4 +544,59 @@ fn test_theme_toggle_recent_verified_and_privacy_bulk_queue_management() {
     let _ = update(&mut app, Message::PrivacyClearFiles);
     assert!(app.privacy_bulk_files.is_empty());
     assert!(app.privacy_bulk_results.is_empty());
+}
+
+#[test]
+fn test_ai_cutout_cancel_lifecycle_and_crop_straighten_and_batch_develop() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let mut app = make_test_app();
+    let f = make_test_frame("landscape.jpg", 1600, 900);
+    app.current_path = Some(PathBuf::from("landscape.jpg"));
+    app.base_frame = Some((1, f));
+
+    // 1. Crop & Straighten aspect preset (1:1 on 1600x900) centers 900x900 square
+    let _ = update(&mut app, Message::SetCropAspect(CropAspectPreset::Square1x1));
+    assert!(app.crop_editing);
+    assert!(app.is_crop_modified());
+    assert_eq!(app.crop.output_dimensions(1600, 900), (900, 900));
+
+    let _ = update(&mut app, Message::SetStraightenDeg(4.5));
+    assert!((app.crop.straighten_deg - 4.5).abs() < 1e-4);
+
+    let _ = update(&mut app, Message::ResetCrop);
+    assert!(!app.crop_editing);
+    assert!(!app.is_crop_modified());
+
+    // 2. Batch Lab Develop preset toggle
+    assert!(!app.batch_apply_develop);
+    let _ = update(&mut app, Message::BatchToggleApplyDevelop(true));
+    assert!(app.batch_apply_develop);
+
+    // 3. AI Cutout Cancel flag + deferred unload on busy lock
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    app.ai_busy = true;
+    app.ai_cancel = Some(Arc::clone(&cancel_flag));
+    let _ = update(&mut app, Message::CancelAiJob);
+    assert!(cancel_flag.load(Ordering::SeqCst));
+
+    // Hold ai_sessions lock while closing to tray -> must set pending_ai_unload = true cleanly!
+    app.prefs.keep_in_tray = true;
+    app.tray_available = true;
+    app.window_id = Some(iced::window::Id::unique());
+    let svc = Arc::clone(&app.services);
+    let held_guard = svc.ai_sessions.lock();
+    let _ = update(&mut app, Message::CloseWindowRequested);
+    assert!(
+        app.pending_ai_unload,
+        "Busy ai_sessions lock during tray close must schedule deferred unload"
+    );
+    drop(held_guard);
+
+    // Stale AiRemoveBgDone arriving after Home reset must execute deferred unload cleanly
+    let _ = update(
+        &mut app,
+        Message::AiRemoveBgDone(0, PathBuf::from("landscape.jpg"), Err("Cancelled".to_string())),
+    );
+    assert!(!app.pending_ai_unload);
 }

@@ -911,6 +911,11 @@ pub fn build_command_entries(lang: Lang) -> Vec<CommandEntry> {
             message: Message::RotateCw,
         },
         CommandEntry {
+            label: lang.t("Cắt ảnh & Cân chân trời (Crop / Straighten)", "Crop & Horizon Straighten").to_string(),
+            shortcut: "C",
+            message: Message::ToggleCropMode,
+        },
+        CommandEntry {
             label: lang.t("Lật ảnh theo chiều ngang", "Flip Image Horizontal").to_string(),
             shortcut: "",
             message: Message::FlipHorizontal,

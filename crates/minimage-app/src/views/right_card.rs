@@ -10,7 +10,7 @@ use minimage_core::batch::encoder::OutputFormat;
 
 use crate::i18n::format_bytes;
 use crate::icons;
-use crate::state::{BatchPreset, DockTool, Message, MinImageApp, ModalKind};
+use crate::state::{BatchPreset, CropAspectPreset, DockTool, Message, MinImageApp, ModalKind};
 use crate::theme;
 use crate::views::backdrop_thumbs::{BackdropThumbCanvas, BackdropVisual};
 use crate::views::histogram::HistogramCanvas;
@@ -195,7 +195,13 @@ fn view_ai_cutout_card(app: &MinImageApp) -> Element<'_, Message> {
                 .size(11.5)
                 .color(p.sapphire),
             Space::new().width(Length::Fill),
+            button(text(lang.t("Hủy", "Cancel")).size(11))
+                .padding([5, 10])
+                .style(theme::danger_glass_button)
+                .on_press(Message::CancelAiJob),
         ]
+        .spacing(8)
+        .align_y(Alignment::Center)
     } else if installed_bg.is_empty() {
         row![button(
             row![
@@ -711,6 +717,131 @@ fn view_inspector_develop_card(app: &MinImageApp) -> Element<'_, Message> {
                 .padding(10)
                 .style(theme::inner_glass_card),
         );
+
+        // Non-Destructive Crop & Fine Horizon Straighten (GPU 120 FPS + Exact Export)
+        let (out_w, out_h) = app.crop.output_dimensions(frame.width, frame.height);
+        let crop_ratio_row1 = row![
+            mode_pill(
+                lang.t("Tự do", "Free"),
+                app.crop_aspect == CropAspectPreset::Free,
+                Message::SetCropAspect(CropAspectPreset::Free)
+            ),
+            mode_pill(
+                "1:1",
+                app.crop_aspect == CropAspectPreset::Square1x1,
+                Message::SetCropAspect(CropAspectPreset::Square1x1)
+            ),
+            mode_pill(
+                "4:3",
+                app.crop_aspect == CropAspectPreset::Ratio4x3,
+                Message::SetCropAspect(CropAspectPreset::Ratio4x3)
+            ),
+        ]
+        .spacing(5);
+        let crop_ratio_row2 = row![
+            mode_pill(
+                "3:2",
+                app.crop_aspect == CropAspectPreset::Ratio3x2,
+                Message::SetCropAspect(CropAspectPreset::Ratio3x2)
+            ),
+            mode_pill(
+                "16:9",
+                app.crop_aspect == CropAspectPreset::Ratio16x9,
+                Message::SetCropAspect(CropAspectPreset::Ratio16x9)
+            ),
+            mode_pill(
+                "4:5",
+                app.crop_aspect == CropAspectPreset::Ratio4x5,
+                Message::SetCropAspect(CropAspectPreset::Ratio4x5)
+            ),
+        ]
+        .spacing(5);
+
+        let mut crop_col = column![
+            row![
+                icons::icon(icons::CROP, 13.5, p.amber),
+                text(lang.t("CẮT & CÂN CHÂN TRỜI", "CROP & STRAIGHTEN"))
+                    .size(10)
+                    .font(theme::mono_medium())
+                    .color(p.text_muted),
+                Space::new().width(Length::Fill),
+                if app.is_crop_modified() || app.crop_editing {
+                    Element::from(
+                        button(text(lang.t("Đặt lại", "Reset")).size(10.5))
+                            .padding([2, 8])
+                            .style(theme::glass_chip_button(false))
+                            .on_press(Message::ResetCrop),
+                    )
+                } else {
+                    Space::new().width(0).into()
+                }
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+            row![
+                button(
+                    row![
+                        icons::icon(icons::CROP, 13.0, p.text_primary),
+                        text(if app.crop_editing {
+                            lang.t("Xong khung cắt (C)", "Done Cropping (C)")
+                        } else {
+                            lang.t("Chỉnh khung cắt (C)", "Edit Crop Frame (C)")
+                        })
+                        .size(11.5)
+                        .color(p.text_primary),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+                )
+                .width(Length::Fill)
+                .padding([6, 10])
+                .style(theme::glass_chip_button(app.crop_editing))
+                .on_press(Message::ToggleCropMode),
+            ],
+            labeled_slider(
+                p,
+                lang.t("Cân chân trời", "Straighten"),
+                format!("{:+.1}°", app.crop.straighten_deg),
+                -45.0..=45.0,
+                app.crop.straighten_deg,
+                0.2,
+                Message::SetStraightenDeg,
+            ),
+            crop_ratio_row1,
+            crop_ratio_row2,
+            text(format!(
+                "{}: {} × {} px",
+                lang.t("Kích thước xuất", "Output size"),
+                out_w,
+                out_h
+            ))
+            .size(10.5)
+            .font(theme::mono_medium())
+            .color(if app.is_crop_modified() {
+                p.amber
+            } else {
+                p.text_muted
+            }),
+        ]
+        .spacing(7);
+
+        if app.crop_editing {
+            crop_col = crop_col.push(
+                text(lang.t(
+                    "Kéo góc/cạnh khung trực tiếp trên ảnh để cắt chính xác.",
+                    "Drag crop corners or edges directly on the canvas."
+                ))
+                .size(10.5)
+                .color(p.text_secondary),
+            );
+        }
+
+        scroll_col = scroll_col.push(
+            container(crop_col)
+                .width(Length::Fill)
+                .padding(10)
+                .style(theme::inner_glass_card),
+        );
     }
 
     // Live DX12 Non-Destructive Develop Sliders
@@ -1047,6 +1178,24 @@ fn view_batch_lab_card(app: &MinImageApp) -> Element<'_, Message> {
             ]
             .spacing(8)
             .align_y(Alignment::Center),
+        )
+        .push(
+            checkbox(app.batch_apply_develop)
+                .label(if app.is_develop_modified() {
+                    lang.t(
+                        "Áp dụng chỉnh sáng Develop hiện tại (Đang bật)",
+                        "Apply active Develop preset (Modified)"
+                    )
+                } else {
+                    lang.t(
+                        "Áp dụng chỉnh sáng Develop hiện tại",
+                        "Apply active Develop preset"
+                    )
+                })
+                .on_toggle(Message::BatchToggleApplyDevelop)
+                .text_size(11.5)
+                .size(15)
+                .style(theme::studio_checkbox),
         )
         .push(
             checkbox(app.batch_encode.strip_metadata)

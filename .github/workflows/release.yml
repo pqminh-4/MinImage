@@ -63,6 +63,8 @@ jobs:
         env:
           INPUT_NOTES_VI: ${{ github.event.inputs.notes_vi }}
           INPUT_NOTES_EN: ${{ github.event.inputs.notes_en }}
+          MINIMAGE_UPDATE_PUBKEY: ${{ vars.MINIMAGE_UPDATE_PUBKEY }}
+          MINIMAGE_UPDATE_SIGNING_KEY: ${{ secrets.MINIMAGE_UPDATE_SIGNING_KEY }}
         run: |
           $prevTag = git describe --tags --abbrev=0 HEAD~1 2>$null
           if ($prevTag) {

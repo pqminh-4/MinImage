@@ -9,6 +9,7 @@ mod theme;
 mod tray;
 mod viewport;
 mod views;
+mod win_frame;
 
 #[cfg(test)]
 mod tests;
@@ -88,7 +89,12 @@ fn parse_launch_config() -> (InitialLaunchConfig, bool) {
                     continue;
                 }
                 "--qa-light" => {
-                    cfg.qa_light_mode = true;
+                    cfg.qa_light_mode = Some(true);
+                    i += 1;
+                    continue;
+                }
+                "--qa-dark" => {
+                    cfg.qa_light_mode = Some(false);
                     i += 1;
                     continue;
                 }

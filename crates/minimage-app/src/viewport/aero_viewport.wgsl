@@ -23,6 +23,8 @@ struct Uniforms {
     dev_a: vec4<f32>,          // exposure, contrast, highlights, shadows
     dev_b: vec4<f32>,          // temperature, tint, saturation, vibrance
     vignette_pad: vec4<f32>,   // vignette, blur_strength, modal_open, is_light_mode
+    crop_rect: vec4<f32>,      // [left, top, right, bottom] in normalized image UV (0..1)
+    crop_meta: vec4<f32>,      // [crop_editing (0/1), crop_active (0/1), 0, 0]
     // Up to 6 detached floating frosted-glass regions in PHYSICAL px: [x, y, w, h]
     glass_rects: array<vec4<f32>, 6>,
     // [corner_radius_px, tint_alpha, active (0/1), style (0=dark crystal, 1=bright frosted)]
@@ -225,7 +227,11 @@ fn eval_scene_color(px: vec2<f32>, crisp_mode: bool) -> vec3<f32> {
     }
 
     let uv = screen_px_to_img_uv(px);
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+    let outside_img = uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0;
+    let outside_applied_crop = (u.crop_meta.x < 0.5)
+        && (u.crop_meta.y > 0.5)
+        && (uv.x < u.crop_rect.x || uv.x > u.crop_rect.z || uv.y < u.crop_rect.y || uv.y > u.crop_rect.w);
+    if (outside_img || outside_applied_crop) {
         // Optically neutral photographic darkroom (#121215) / warm gallery surround — zero color cast!
         if (u.vignette_pad.w > 0.5) {
             return vec3<f32>(0.916, 0.910, 0.892);
@@ -320,6 +326,60 @@ fn sample_frosted_blur(px: vec2<f32>, radius_px: f32) -> vec3<f32> {
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let px = in.uv_screen * u.viewport;
     var color = eval_scene_color(px, true);
+
+    // Interactive Non-Destructive Crop & Straighten Overlay (Rule-of-Thirds + Corner Brackets)
+    if (u.has_image > 0.5 && u.crop_meta.x > 0.5) {
+        let uv_c = screen_px_to_img_uv(px);
+        let in_img = uv_c.x >= 0.0 && uv_c.x <= 1.0 && uv_c.y >= 0.0 && uv_c.y <= 1.0;
+        let in_crop = uv_c.x >= u.crop_rect.x
+            && uv_c.x <= u.crop_rect.z
+            && uv_c.y >= u.crop_rect.y
+            && uv_c.y <= u.crop_rect.w;
+
+        if (in_img && !in_crop) {
+            let scrim_c = select(vec3<f32>(0.03, 0.03, 0.04), vec3<f32>(0.92, 0.91, 0.89), u.vignette_pad.w > 0.5);
+            color = mix(color, scrim_c, 0.62);
+        }
+
+        let px_u = max(u.scale * u.img_size.x, 1.0);
+        let px_v = max(u.scale * u.img_size.y, 1.0);
+        let dl = abs(uv_c.x - u.crop_rect.x) * px_u;
+        let dr = abs(uv_c.x - u.crop_rect.z) * px_u;
+        let dt = abs(uv_c.y - u.crop_rect.y) * px_v;
+        let db = abs(uv_c.y - u.crop_rect.w) * px_v;
+
+        let tol_border = 1.25 * u.dpr;
+        let near_x = uv_c.x >= u.crop_rect.x - tol_border / px_u && uv_c.x <= u.crop_rect.z + tol_border / px_u;
+        let near_y = uv_c.y >= u.crop_rect.y - tol_border / px_v && uv_c.y <= u.crop_rect.w + tol_border / px_v;
+
+        let on_v_edge = (min(dl, dr) <= tol_border) && near_y;
+        let on_h_edge = (min(dt, db) <= tol_border) && near_x;
+        if (on_v_edge || on_h_edge) {
+            color = mix(color, vec3<f32>(0.95, 0.94, 0.96), 0.92);
+        }
+
+        // L-shaped tactile corner brackets (18px arms)
+        let arm = 18.0 * u.dpr;
+        let thick = 2.6 * u.dpr;
+        let corner_h = (min(dt, db) <= thick) && near_x && (min(dl, dr) <= arm);
+        let corner_v = (min(dl, dr) <= thick) && near_y && (min(dt, db) <= arm);
+        if (corner_h || corner_v) {
+            color = mix(color, vec3<f32>(0.98, 0.97, 0.99), 0.96);
+        }
+
+        // Subtle Rule-of-Thirds guide inside active crop frame
+        if (in_crop) {
+            let cw = max(u.crop_rect.z - u.crop_rect.x, 0.001);
+            let ch = max(u.crop_rect.w - u.crop_rect.y, 0.001);
+            let g1x = abs(uv_c.x - (u.crop_rect.x + cw * 0.33333)) * px_u;
+            let g2x = abs(uv_c.x - (u.crop_rect.x + cw * 0.66667)) * px_u;
+            let g1y = abs(uv_c.y - (u.crop_rect.y + ch * 0.33333)) * px_v;
+            let g2y = abs(uv_c.y - (u.crop_rect.y + ch * 0.66667)) * px_v;
+            if (min(min(g1x, g2x), min(g1y, g2y)) <= 0.75 * u.dpr) {
+                color = mix(color, vec3<f32>(1.0, 1.0, 1.0), 0.30);
+            }
+        }
+    }
 
     // Hardware Before/After Split Curtain Divider Line + Handle
     if (u.has_image > 0.5 && u.split_active > 0.5) {

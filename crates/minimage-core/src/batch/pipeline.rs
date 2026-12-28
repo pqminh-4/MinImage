@@ -13,6 +13,7 @@ use crate::decoder::decode_bytes_fast;
 use crate::decoder::format::detect_format;
 use crate::decoder::raw_pipeline::develop_raw_stage2_full;
 use crate::decoder::types::ImageFormatKind;
+use crate::gpu::engine::{apply_develop_cpu, DevelopParams};
 
 fn default_true() -> bool {
     true
@@ -29,6 +30,9 @@ pub struct BatchJobConfig {
     /// When true (default), decodes Camera RAW via Stage-2 full sensor demosaic instead of embedded preview.
     #[serde(default = "default_true")]
     pub full_raw_demosaic: bool,
+    /// Optional non-destructive Linear-light Develop color grading preset applied to every image in the batch.
+    #[serde(default)]
+    pub develop: Option<DevelopParams>,
     pub encode: EncodeOptions,
 }
 
@@ -170,6 +174,13 @@ where
                                 Arc::try_unwrap(frame.rgba).unwrap_or_else(|a| (*a).clone());
                             (px, frame.width, frame.height)
                         };
+
+                    let rgba = match &config.develop {
+                        Some(dev) if !dev.is_identity() => {
+                            apply_develop_cpu(&rgba, width, height, dev)
+                        }
+                        _ => rgba,
+                    };
 
                     let encoded = encode_rgba_buffer(&rgba, width, height, &item_encode)?;
                     let final_bytes = preserve_metadata_if_enabled(

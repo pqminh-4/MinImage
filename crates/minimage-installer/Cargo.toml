@@ -25,13 +25,18 @@ iced = { version = "0.14.0", default-features = false, features = [
 ] }
 lzma-rust2 = "0.15"
 sha2 = "0.10"
+ed25519-dalek = { version = "2.2", default-features = false, features = ["std", "fast", "zeroize"] }
+getrandom = "0.2"
+serde_json = "1"
 rfd = "0.15"
 png = "0.18"
 
 [target.'cfg(target_os = "windows")'.dependencies]
+raw-window-handle = "0.6"
 windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_Globalization",
+    "Win32_Graphics_Dwm",
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",

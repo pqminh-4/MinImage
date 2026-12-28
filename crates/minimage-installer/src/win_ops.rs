@@ -80,6 +80,7 @@ pub struct CliConfig {
     pub qa_capture_path: Option<PathBuf>,
     pub qa_mode: Option<String>,
     pub qa_lang: Option<String>,
+    pub qa_theme: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -150,6 +151,8 @@ pub fn parse_cli_from_raw(raw: &str) -> CliConfig {
                     continue;
                 }
             }
+            "--qa-light" => cfg.qa_theme = Some("light".to_string()),
+            "--qa-dark" => cfg.qa_theme = Some("dark".to_string()),
             _ => {}
         }
         i += 1;
@@ -326,6 +329,114 @@ mod win_impl {
             return locale.to_ascii_lowercase().starts_with("vi");
         }
         true
+    }
+
+    /// Reads Windows `AppsUseLightTheme` (`1` = Light, `0` = Dark) so the installer matches OS theme automatically.
+    pub fn detect_system_prefers_light() -> bool {
+        query_hkcu_dword(
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "AppsUseLightTheme",
+        )
+        .map(|v| v != 0)
+        .unwrap_or(false)
+    }
+
+    /// Synchronizes Windows 11 DWM immersive dark mode, rounded corners, border color, and caption color.
+    pub fn apply_installer_win32_chrome(win: &dyn iced::window::Window, is_light: bool) {
+        use core::ffi::c_void;
+        use raw_window_handle::RawWindowHandle;
+        use windows::Win32::Foundation::{BOOL, HWND};
+        use windows::Win32::Graphics::Dwm::{
+            DwmSetWindowAttribute, DWMWCP_ROUND, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR,
+            DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
+        };
+
+        let hwnd_ptr: *mut c_void = match win.window_handle() {
+            Ok(h) => match h.as_raw() {
+                RawWindowHandle::Win32(w) => w.hwnd.get() as *mut c_void,
+                _ => return,
+            },
+            Err(_) => return,
+        };
+        let hwnd = HWND(hwnd_ptr);
+
+        let colorref = |r: u8, g: u8, b: u8| -> u32 {
+            (r as u32) | ((g as u32) << 8) | ((b as u32) << 16)
+        };
+
+        unsafe {
+            let dark_mode = BOOL::from(!is_light);
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                &dark_mode as *const BOOL as *const c_void,
+                core::mem::size_of::<BOOL>() as u32,
+            );
+            let round = DWMWCP_ROUND;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &round as *const _ as *const c_void,
+                core::mem::size_of_val(&round) as u32,
+            );
+            let border = if is_light {
+                colorref(0xD2, 0xCE, 0xC8)
+            } else {
+                colorref(0x2A, 0x28, 0x33)
+            };
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR,
+                &border as *const u32 as *const c_void,
+                core::mem::size_of::<u32>() as u32,
+            );
+            let caption = if is_light {
+                colorref(0xF6, 0xF5, 0xF3)
+            } else {
+                colorref(0x12, 0x12, 0x15)
+            };
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_CAPTION_COLOR,
+                &caption as *const u32 as *const c_void,
+                core::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+
+    fn query_hkcu_dword(subkey: &str, value_name: &str) -> Option<u32> {
+        let subkey_w = to_wide(subkey);
+        let mut hkey = HKEY::default();
+        if unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                PCWSTR(subkey_w.as_ptr()),
+                0,
+                KEY_READ,
+                &mut hkey,
+            )
+        }
+        .is_err()
+        {
+            return None;
+        }
+        let name_w = to_wide(value_name);
+        let mut val = 0u32;
+        let mut len = core::mem::size_of::<u32>() as u32;
+        let ok = unsafe {
+            RegQueryValueExW(
+                hkey,
+                PCWSTR(name_w.as_ptr()),
+                None,
+                None,
+                Some(&mut val as *mut u32 as *mut u8),
+                Some(&mut len),
+            )
+        };
+        unsafe {
+            let _ = RegCloseKey(hkey);
+        }
+        (ok.is_ok() && len == 4).then_some(val)
     }
 
     pub fn query_free_disk_bytes(path: &Path) -> Option<u64> {

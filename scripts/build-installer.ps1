@@ -108,6 +108,14 @@ $JsonText = $Manifest | ConvertTo-Json -Depth 4
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($ManifestPath, $JsonText, $Utf8NoBom)
 
+if (-not [string]::IsNullOrWhiteSpace($env:MINIMAGE_UPDATE_SIGNING_KEY)) {
+    Write-Host "Signing latest.json with Ed25519 release key..." -ForegroundColor Cyan
+    & $PackagerExe --sign-manifest $ManifestPath
+    if ($LASTEXITCODE -ne 0) {
+        throw "minimage-packager --sign-manifest failed with exit code $LASTEXITCODE"
+    }
+}
+
 $SumsPath = Join-Path $OutDir "SHA256SUMS.txt"
 $SumsLine = "$Sha256  $FileName`n"
 [System.IO.File]::WriteAllText($SumsPath, $SumsLine, $Utf8NoBom)

@@ -18,12 +18,12 @@ use iced::{
 
 use crate::ui::{backdrop::AeroBackdropCanvas, icons, theme};
 use crate::win_ops::{
-    default_install_dir, detect_existing_install, detect_system_prefers_vi,
-    estimate_required_install_bytes, format_bytes, launch_minimage, measure_dir_bytes,
-    open_windows_default_apps, parse_current_cli, perform_install, perform_uninstall,
-    query_free_disk_bytes, reclaimable_install_bytes, schedule_self_delete, user_data_dir,
-    validate_free_disk_space, CliConfig, ExistingInstall, InstallConfig, InstallProgressUpdate,
-    MIN_REQUIRED_INSTALL_BYTES,
+    apply_installer_win32_chrome, default_install_dir, detect_existing_install,
+    detect_system_prefers_light, detect_system_prefers_vi, estimate_required_install_bytes,
+    format_bytes, launch_minimage, measure_dir_bytes, open_windows_default_apps,
+    parse_current_cli, perform_install, perform_uninstall, query_free_disk_bytes,
+    reclaimable_install_bytes, schedule_self_delete, user_data_dir, validate_free_disk_space,
+    CliConfig, ExistingInstall, InstallConfig, InstallProgressUpdate, MIN_REQUIRED_INSTALL_BYTES,
 };
 
 const WIN_WIDTH: f32 = 590.0;
@@ -82,11 +82,13 @@ enum WorkerEvent {
 #[derive(Debug, Clone)]
 enum Message {
     WindowIdResolved(Option<window::Id>),
+    ChromeSynced,
     WindowEvent(window::Id, window::Event),
     DragWindow,
     MinimizeWindow,
     CloseApp,
     ToggleLang,
+    ToggleTheme,
     ToggleCustomize,
     BrowseInstallDir,
     InstallDirPicked(Option<PathBuf>),
@@ -107,6 +109,7 @@ enum Message {
 struct InstallerApp {
     window_id: Option<window::Id>,
     lang: Lang,
+    is_light: bool,
     screen: Screen,
     show_customize: bool,
     install_dir: PathBuf,
@@ -141,6 +144,12 @@ fn boot() -> (InstallerApp, Task<Message>) {
                 Lang::En
             }
         }
+    };
+
+    let is_light = match cli.qa_theme.as_deref() {
+        Some("light") => true,
+        Some("dark") => false,
+        _ => detect_system_prefers_light(),
     };
 
     let install_dir = if let Some(d) = cli.custom_dir.clone() {
@@ -197,6 +206,7 @@ fn boot() -> (InstallerApp, Task<Message>) {
     let app = InstallerApp {
         window_id: None,
         lang,
+        is_light,
         screen,
         show_customize,
         install_dir,
@@ -239,17 +249,35 @@ fn title(app: &InstallerApp) -> String {
     }
 }
 
+fn app_theme(app: &InstallerApp) -> Theme {
+    if app.is_light {
+        Theme::Light
+    } else {
+        Theme::Dark
+    }
+}
+
+fn sync_chrome_task(id: window::Id, is_light: bool) -> Task<Message> {
+    window::run(id, move |win| {
+        apply_installer_win32_chrome(win, is_light);
+        Message::ChromeSynced
+    })
+}
+
 fn update(app: &mut InstallerApp, msg: Message) -> Task<Message> {
     match msg {
         Message::WindowIdResolved(id) => {
             if let Some(wid) = id {
                 app.window_id = Some(wid);
+                let mut tasks = vec![sync_chrome_task(wid, app.is_light)];
                 if app.show_customize {
-                    return window::resize(wid, Size::new(WIN_WIDTH, WIN_HEIGHT_EXPANDED));
+                    tasks.push(window::resize(wid, Size::new(WIN_WIDTH, WIN_HEIGHT_EXPANDED)));
                 }
+                return Task::batch(tasks);
             }
             Task::none()
         }
+        Message::ChromeSynced => Task::none(),
         Message::WindowEvent(id, ev) => {
             app.window_id = Some(id);
             if matches!(ev, window::Event::CloseRequested) {
@@ -276,6 +304,13 @@ fn update(app: &mut InstallerApp, msg: Message) -> Task<Message> {
         }
         Message::ToggleLang => {
             app.lang = app.lang.toggle();
+            Task::none()
+        }
+        Message::ToggleTheme => {
+            app.is_light = !app.is_light;
+            if let Some(wid) = app.window_id {
+                return sync_chrome_task(wid, app.is_light);
+            }
             Task::none()
         }
         Message::ToggleCustomize => {
@@ -495,6 +530,7 @@ fn view(app: &InstallerApp) -> Element<'_, Message> {
 
     let bg = canvas(AeroBackdropCanvas {
         uninstall_tint: uninstall_mode,
+        is_light: app.is_light,
     })
     .width(Length::Fill)
     .height(Length::Fill);
@@ -542,6 +578,7 @@ fn view(app: &InstallerApp) -> Element<'_, Message> {
 
 fn view_top_bar(app: &InstallerApp, uninstall_mode: bool) -> Element<'_, Message> {
     let lang = app.lang;
+    let p = theme::palette(app.is_light);
     let subtitle = if uninstall_mode {
         lang.t("Gỡ cài đặt", "Uninstaller")
     } else {
@@ -554,7 +591,7 @@ fn view_top_bar(app: &InstallerApp, uninstall_mode: bool) -> Element<'_, Message
             text(format!("MinImage · {subtitle}"))
                 .size(12.5)
                 .font(theme::ui_semibold())
-                .color(theme::TEXT_PRIMARY),
+                .color(p.text_primary),
             Space::new().width(Length::Fill),
         ]
         .spacing(8)
@@ -563,22 +600,28 @@ fn view_top_bar(app: &InstallerApp, uninstall_mode: bool) -> Element<'_, Message
     )
     .on_press(Message::DragWindow);
 
+    let theme_icon = if p.is_light { icons::MOON } else { icons::SUN };
+
     let controls = row![
+        button(icons::icon(theme_icon, 13.5, p.amber))
+            .padding([4, 7])
+            .style(theme::ghost_button)
+            .on_press(Message::ToggleTheme),
         button(
             text(lang.code())
                 .size(10.5)
                 .font(theme::mono_medium())
-                .color(theme::TEXT_PRIMARY)
+                .color(p.text_primary)
         )
         .padding([3, 9])
         .style(theme::glass_chip_button(false))
         .on_press(Message::ToggleLang),
         Space::new().width(4),
-        button(icons::icon(icons::WIN_MIN, 12.5, theme::TEXT_PRIMARY))
+        button(icons::icon(icons::WIN_MIN, 12.5, p.text_primary))
             .padding([5, 8])
             .style(theme::ghost_button)
             .on_press(Message::MinimizeWindow),
-        button(icons::icon(icons::WIN_CLOSE, 12.5, theme::TEXT_PRIMARY))
+        button(icons::icon(icons::WIN_CLOSE, 12.5, p.text_primary))
             .padding([5, 8])
             .style(theme::window_close_button)
             .on_press(Message::CloseApp),
@@ -604,6 +647,7 @@ fn view_top_bar(app: &InstallerApp, uninstall_mode: bool) -> Element<'_, Message
 
 fn view_express(app: &InstallerApp) -> Element<'_, Message> {
     let lang = app.lang;
+    let p = theme::palette(app.is_light);
     let ver = env!("CARGO_PKG_VERSION");
 
     let header = column![
@@ -613,18 +657,18 @@ fn view_express(app: &InstallerApp) -> Element<'_, Message> {
             text("MinImage")
                 .size(24)
                 .font(theme::ui_semibold())
-                .color(Color::WHITE),
+                .color(p.text_primary),
             container(
                 text(format!("v{ver}"))
                     .size(11)
                     .font(theme::mono_medium())
-                    .color(theme::SKY_ACCENT)
+                    .color(p.plum)
             )
             .padding([3, 9])
             .style(theme::badge_pill(
-                Color::from_rgba(0.32, 0.62, 1.0, 0.20),
-                Color::from_rgba(0.48, 0.78, 1.0, 0.44),
-                theme::SKY_ACCENT
+                p.plum.scale_alpha(if p.is_light { 0.13 } else { 0.20 }),
+                p.plum.scale_alpha(if p.is_light { 0.36 } else { 0.44 }),
+                p.plum
             )),
         ]
         .spacing(10)
@@ -634,16 +678,16 @@ fn view_express(app: &InstallerApp) -> Element<'_, Message> {
             "Sub-15ms RAW / HEIC / PSD Viewer · WebP/AVIF Batch · Offline DX12 AI"
         ))
         .size(12.5)
-        .color(theme::TEXT_SECONDARY),
+        .color(p.text_secondary),
     ]
     .spacing(5)
     .align_x(Alignment::Center)
     .width(Length::Fill);
 
     let feature_pills = row![
-        pill_tag(lang.t("42 định dạng · 21 RAW", "42 Formats · 21 RAW")),
-        pill_tag("0 WebView2"),
-        pill_tag(lang.t("Không cần Admin / UAC", "Zero-UAC Install")),
+        pill_tag(p, lang.t("42 định dạng · 21 RAW", "42 Formats · 21 RAW")),
+        pill_tag(p, "0 WebView2"),
+        pill_tag(p, lang.t("Không cần Admin / UAC", "Zero-UAC Install")),
     ]
     .spacing(8)
     .align_y(Alignment::Center);
@@ -673,8 +717,8 @@ fn view_express(app: &InstallerApp) -> Element<'_, Message> {
         body = body.push(
             container(
                 row![
-                    icons::icon(icons::SPARKLES, 14.0, theme::EMERALD_BRIGHT),
-                    text(banner_txt).size(11.5).color(theme::EMERALD_BRIGHT),
+                    icons::icon(icons::SPARKLES, 14.0, p.emerald),
+                    text(banner_txt).size(11.5).color(p.emerald),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
@@ -682,9 +726,9 @@ fn view_express(app: &InstallerApp) -> Element<'_, Message> {
             .width(Length::Fill)
             .padding([8, 12])
             .style(theme::badge_pill(
-                Color::from_rgba(0.18, 0.66, 0.48, 0.16),
-                Color::from_rgba(0.42, 0.92, 0.72, 0.36),
-                theme::EMERALD_BRIGHT,
+                p.emerald.scale_alpha(if p.is_light { 0.11 } else { 0.16 }),
+                p.emerald.scale_alpha(if p.is_light { 0.34 } else { 0.36 }),
+                p.emerald,
             )),
         );
     }
@@ -714,13 +758,13 @@ fn view_express(app: &InstallerApp) -> Element<'_, Message> {
             format_bytes(app.required_disk_bytes),
         );
         body = body.push(
-            container(text(warn_txt).size(11.5).color(theme::ROSE_DANGER))
+            container(text(warn_txt).size(11.5).color(p.rose))
                 .width(Length::Fill)
                 .padding([8, 12])
                 .style(theme::badge_pill(
-                    Color::from_rgba(0.88, 0.24, 0.32, 0.16),
-                    Color::from_rgba(0.96, 0.42, 0.48, 0.45),
-                    theme::ROSE_DANGER,
+                    p.rose.scale_alpha(if p.is_light { 0.10 } else { 0.16 }),
+                    p.rose.scale_alpha(0.42),
+                    p.rose,
                 )),
         );
     }
@@ -752,30 +796,26 @@ fn view_express(app: &InstallerApp) -> Element<'_, Message> {
                     text(lang.t("THƯ MỤC CÀI ĐẶT", "INSTALL LOCATION"))
                         .size(10)
                         .font(theme::mono_medium())
-                        .color(theme::TEXT_MUTED),
+                        .color(p.text_muted),
                     Space::new().width(Length::Fill),
                     text(free_str)
                         .size(10.5)
                         .font(theme::mono_medium())
-                        .color(if low_disk {
-                            theme::ROSE_DANGER
-                        } else {
-                            theme::TEXT_MUTED
-                        }),
+                        .color(if low_disk { p.rose } else { p.text_muted }),
                 ],
                 row![
                     container(
                         text(path_display)
                             .size(11.5)
                             .font(theme::mono_medium())
-                            .color(theme::TEXT_PRIMARY)
+                            .color(p.text_primary)
                     )
                     .width(Length::Fill)
                     .padding([7, 10])
                     .style(theme::inner_glass_card),
                     button(
                         row![
-                            icons::icon(icons::FOLDER, 13.5, theme::TEXT_PRIMARY),
+                            icons::icon(icons::FOLDER, 13.5, p.text_primary),
                             text(lang.t("Chọn...", "Browse")).size(11.5),
                         ]
                         .spacing(5)
@@ -824,11 +864,11 @@ fn view_express(app: &InstallerApp) -> Element<'_, Message> {
         body = body.push(
             container(
                 row![
-                    icons::icon(icons::FOLDER, 14.0, theme::TEXT_MUTED),
+                    icons::icon(icons::FOLDER, 14.0, p.text_muted),
                     text(dir_hint)
                         .size(11.5)
                         .font(theme::mono_medium())
-                        .color(theme::TEXT_SECONDARY),
+                        .color(p.text_secondary),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
@@ -850,14 +890,14 @@ fn view_express(app: &InstallerApp) -> Element<'_, Message> {
     let footer = row![
         button(
             row![
-                icons::icon(icons::SLIDERS, 13.5, theme::TEXT_SECONDARY),
+                icons::icon(icons::SLIDERS, 13.5, p.text_secondary),
                 text(if app.show_customize {
                     lang.t("Thu gọn", "Less")
                 } else {
                     lang.t("Tùy chỉnh", "Customize")
                 })
                 .size(12)
-                .color(theme::TEXT_PRIMARY),
+                .color(p.text_primary),
             ]
             .spacing(7)
             .align_y(Alignment::Center)
@@ -869,11 +909,11 @@ fn view_express(app: &InstallerApp) -> Element<'_, Message> {
         button(
             container(
                 row![
-                    icons::icon(icons::DOWNLOAD, 15.0, theme::TEXT_DARK),
+                    icons::icon(icons::DOWNLOAD, 15.0, p.text_on_cta),
                     text(cta_label)
                         .size(13.5)
                         .font(theme::ui_semibold())
-                        .color(theme::TEXT_DARK),
+                        .color(p.text_on_cta),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
@@ -895,6 +935,7 @@ fn view_express(app: &InstallerApp) -> Element<'_, Message> {
 
 fn view_progress(app: &InstallerApp, is_uninstall: bool) -> Element<'_, Message> {
     let lang = app.lang;
+    let p = theme::palette(app.is_light);
     let pct = (app.progress.clamp(0.0, 1.0) * 100.0).round() as u32;
     let fill_part = ((app.progress.clamp(0.02, 1.0) * 1000.0).round() as u16).max(20);
     let rem_part = 1000u16.saturating_sub(fill_part).max(1);
@@ -922,10 +963,11 @@ fn view_progress(app: &InstallerApp, is_uninstall: bool) -> Element<'_, Message>
         _ => lang.t("Đang hoàn tất...", "Finalizing...").to_string(),
     };
 
-    let fill_color = if is_uninstall {
-        theme::ROSE_DANGER
+    let fill_color = if is_uninstall { p.rose } else { p.emerald };
+    let track_bg = if p.is_light {
+        Color::from_rgba(0.11, 0.10, 0.14, 0.12)
     } else {
-        theme::EMERALD_BRIGHT
+        Color::from_rgba(1.0, 1.0, 1.0, 0.14)
     };
 
     let bar = container(
@@ -947,8 +989,8 @@ fn view_progress(app: &InstallerApp, is_uninstall: bool) -> Element<'_, Message>
     )
     .width(Length::Fill)
     .height(Length::Fixed(8.0))
-    .style(|_t| container::Style {
-        background: Some(Background::Color(Color::from_rgba(1.0, 1.0, 1.0, 0.14))),
+    .style(move |_t| container::Style {
+        background: Some(Background::Color(track_bg)),
         border: Border {
             radius: 999.0.into(),
             ..Default::default()
@@ -963,8 +1005,8 @@ fn view_progress(app: &InstallerApp, is_uninstall: bool) -> Element<'_, Message>
             text(heading)
                 .size(20)
                 .font(theme::ui_semibold())
-                .color(Color::WHITE),
-            text(step_desc).size(12.5).color(theme::TEXT_SECONDARY),
+                .color(p.text_primary),
+            text(step_desc).size(12.5).color(p.text_secondary),
             Space::new().height(10),
             bar,
             text(format!("{pct}%"))
@@ -986,16 +1028,17 @@ fn view_progress(app: &InstallerApp, is_uninstall: bool) -> Element<'_, Message>
 
 fn view_finished(app: &InstallerApp) -> Element<'_, Message> {
     let lang = app.lang;
+    let p = theme::palette(app.is_light);
     let ver = env!("CARGO_PKG_VERSION");
 
-    let check_badge = container(icons::icon(icons::CHECK, 28.0, theme::EMERALD_BRIGHT))
+    let check_badge = container(icons::icon(icons::CHECK, 28.0, p.emerald))
         .width(Length::Fixed(58.0))
         .height(Length::Fixed(58.0))
         .align_x(Alignment::Center)
         .align_y(Alignment::Center)
         .style(theme::check_halo_circle(
-            Color::from_rgba(0.18, 0.68, 0.48, 0.24),
-            Color::from_rgba(0.42, 0.92, 0.72, 0.65),
+            p.emerald.scale_alpha(if p.is_light { 0.14 } else { 0.24 }),
+            p.emerald.scale_alpha(0.60),
         ));
 
     let summary_card = container(
@@ -1003,17 +1046,17 @@ fn view_finished(app: &InstallerApp) -> Element<'_, Message> {
             row![
                 text(lang.t("Thư mục cài đặt", "Installed to"))
                     .size(11.5)
-                    .color(theme::TEXT_MUTED),
+                    .color(p.text_muted),
                 Space::new().width(Length::Fill),
                 text(app.install_dir.to_string_lossy().to_string())
                     .size(11)
                     .font(theme::mono_medium())
-                    .color(theme::TEXT_PRIMARY),
+                    .color(p.text_primary),
             ],
             row![
                 text(lang.t("Định dạng Windows 11", "Windows 11 Formats"))
                     .size(11.5)
-                    .color(theme::TEXT_MUTED),
+                    .color(p.text_muted),
                 Space::new().width(Length::Fill),
                 text(if app.register_file_associations {
                     lang.t("42 định dạng ảnh · 21 RAW ✓", "42 image formats · 21 RAW ✓")
@@ -1022,7 +1065,7 @@ fn view_finished(app: &InstallerApp) -> Element<'_, Message> {
                 })
                 .size(11)
                 .font(theme::mono_medium())
-                .color(theme::EMERALD_BRIGHT),
+                .color(p.emerald),
             ],
         ]
         .spacing(8),
@@ -1031,10 +1074,16 @@ fn view_finished(app: &InstallerApp) -> Element<'_, Message> {
     .padding(14)
     .style(theme::inner_glass_card);
 
+    let emerald_fg = if p.is_light {
+        Color::WHITE
+    } else {
+        Color::from_rgb(0.92, 1.0, 0.96)
+    };
+
     let default_apps_btn = button(
         container(
             row![
-                icons::icon(icons::SHIELD, 14.5, Color::from_rgb(0.86, 1.0, 0.94)),
+                icons::icon(icons::SHIELD, 14.5, emerald_fg),
                 text(if app.default_apps_opened {
                     lang.t("Đã mở trang Default Apps ✓", "Default Apps Opened ✓")
                 } else {
@@ -1042,7 +1091,7 @@ fn view_finished(app: &InstallerApp) -> Element<'_, Message> {
                 })
                 .size(12.5)
                 .font(theme::ui_semibold())
-                .color(Color::from_rgb(0.92, 1.0, 0.96)),
+                .color(emerald_fg),
             ]
             .spacing(7)
             .align_y(Alignment::Center),
@@ -1058,11 +1107,11 @@ fn view_finished(app: &InstallerApp) -> Element<'_, Message> {
     let launch_btn = button(
         container(
             row![
-                icons::icon(icons::EXTERNAL_LINK, 14.5, theme::TEXT_DARK),
+                icons::icon(icons::EXTERNAL_LINK, 14.5, p.text_on_cta),
                 text(lang.t("Mở MinImage ngay", "Launch MinImage Now"))
                     .size(13.5)
                     .font(theme::ui_semibold())
-                    .color(theme::TEXT_DARK),
+                    .color(p.text_on_cta),
             ]
             .spacing(8)
             .align_y(Alignment::Center),
@@ -1087,13 +1136,13 @@ fn view_finished(app: &InstallerApp) -> Element<'_, Message> {
                 ))
                 .size(21)
                 .font(theme::ui_semibold())
-                .color(Color::WHITE),
+                .color(p.text_primary),
                 text(lang.t(
                     "Sẵn sàng mở ảnh RAW, HEIC, AVIF, WebP, PSD tức thì trên DX12.",
                     "Ready to open RAW, HEIC, AVIF, WebP & PSD photos instantaneously on DX12."
                 ))
                 .size(12)
-                .color(theme::TEXT_SECONDARY),
+                .color(p.text_secondary),
             ]
             .spacing(4)
             .align_x(Alignment::Center)
@@ -1111,15 +1160,16 @@ fn view_finished(app: &InstallerApp) -> Element<'_, Message> {
 
 fn view_uninstall_confirm(app: &InstallerApp) -> Element<'_, Message> {
     let lang = app.lang;
+    let p = theme::palette(app.is_light);
 
-    let trash_badge = container(icons::icon(icons::TRASH, 24.0, theme::ROSE_DANGER))
+    let trash_badge = container(icons::icon(icons::TRASH, 24.0, p.rose))
         .width(Length::Fixed(52.0))
         .height(Length::Fixed(52.0))
         .align_x(Alignment::Center)
         .align_y(Alignment::Center)
         .style(theme::check_halo_circle(
-            Color::from_rgba(0.88, 0.24, 0.32, 0.22),
-            Color::from_rgba(0.98, 0.44, 0.52, 0.55),
+            p.rose.scale_alpha(if p.is_light { 0.12 } else { 0.22 }),
+            p.rose.scale_alpha(0.55),
         ));
 
     let ud_label = if app.user_data_bytes > 0 {
@@ -1144,12 +1194,12 @@ fn view_uninstall_confirm(app: &InstallerApp) -> Element<'_, Message> {
             row![
                 text(lang.t("Vị trí cài đặt", "Installed path"))
                     .size(11.5)
-                    .color(theme::TEXT_MUTED),
+                    .color(p.text_muted),
                 Space::new().width(Length::Fill),
                 text(app.install_dir.to_string_lossy().to_string())
                     .size(11)
                     .font(theme::mono_medium())
-                    .color(theme::TEXT_PRIMARY),
+                    .color(p.text_primary),
             ],
             container(Space::new())
                 .width(Length::Fill)
@@ -1166,7 +1216,7 @@ fn view_uninstall_confirm(app: &InstallerApp) -> Element<'_, Message> {
                 "AI Models are kept by default so you won't need to re-download them later."
             ))
             .size(11)
-            .color(theme::TEXT_MUTED),
+            .color(p.text_muted),
         ]
         .spacing(9),
     )
@@ -1206,13 +1256,13 @@ fn view_uninstall_confirm(app: &InstallerApp) -> Element<'_, Message> {
                 text(lang.t("Gỡ cài đặt MinImage", "Uninstall MinImage"))
                     .size(21)
                     .font(theme::ui_semibold())
-                    .color(Color::WHITE),
+                    .color(p.text_primary),
                 text(lang.t(
                     "Toàn bộ tệp chương trình, lối tắt và 42 đăng ký định dạng Windows 11 sẽ được dọn sạch.",
                     "Program binaries, shortcuts, and all 42 Windows 11 associations will be cleanly removed."
                 ))
                 .size(12)
-                .color(theme::TEXT_SECONDARY),
+                .color(p.text_secondary),
             ]
             .spacing(5)
             .align_x(Alignment::Center)
@@ -1229,15 +1279,16 @@ fn view_uninstall_confirm(app: &InstallerApp) -> Element<'_, Message> {
 
 fn view_uninstall_finished(app: &InstallerApp) -> Element<'_, Message> {
     let lang = app.lang;
+    let p = theme::palette(app.is_light);
 
-    let check_badge = container(icons::icon(icons::CHECK, 26.0, theme::EMERALD_BRIGHT))
+    let check_badge = container(icons::icon(icons::CHECK, 26.0, p.emerald))
         .width(Length::Fixed(56.0))
         .height(Length::Fixed(56.0))
         .align_x(Alignment::Center)
         .align_y(Alignment::Center)
         .style(theme::check_halo_circle(
-            Color::from_rgba(0.18, 0.68, 0.48, 0.24),
-            Color::from_rgba(0.42, 0.92, 0.72, 0.65),
+            p.emerald.scale_alpha(if p.is_light { 0.14 } else { 0.24 }),
+            p.emerald.scale_alpha(0.60),
         ));
 
     column![
@@ -1250,7 +1301,7 @@ fn view_uninstall_finished(app: &InstallerApp) -> Element<'_, Message> {
                 text(lang.t("Đã gỡ cài đặt MinImage hoàn tất!", "MinImage Successfully Uninstalled"))
                     .size(20)
                     .font(theme::ui_semibold())
-                    .color(Color::WHITE),
+                    .color(p.text_primary),
                 text(if app.remove_user_data {
                     lang.t(
                         "Tất cả tệp chương trình, Registry và dữ liệu cá nhân đã được xóa sạch.",
@@ -1263,7 +1314,7 @@ fn view_uninstall_finished(app: &InstallerApp) -> Element<'_, Message> {
                     )
                 })
                 .size(12.5)
-                .color(theme::TEXT_SECONDARY),
+                .color(p.text_secondary),
             ]
             .spacing(6)
             .align_x(Alignment::Center)
@@ -1276,7 +1327,7 @@ fn view_uninstall_finished(app: &InstallerApp) -> Element<'_, Message> {
                 text(lang.t("Đóng", "Close"))
                     .size(13)
                     .font(theme::ui_semibold())
-                    .color(theme::TEXT_DARK)
+                    .color(p.text_on_cta)
             )
             .width(Length::Fill)
             .align_x(Alignment::Center)
@@ -1292,12 +1343,13 @@ fn view_uninstall_finished(app: &InstallerApp) -> Element<'_, Message> {
 
 fn view_error<'a>(app: &'a InstallerApp, err: &'a str) -> Element<'a, Message> {
     let lang = app.lang;
+    let p = theme::palette(app.is_light);
     column![
         text(lang.t("Đã xảy ra lỗi khi cài đặt", "Installation Error"))
             .size(18)
             .font(theme::ui_semibold())
-            .color(theme::ROSE_DANGER),
-        container(text(err).size(12).color(theme::TEXT_PRIMARY))
+            .color(p.rose),
+        container(text(err).size(12).color(p.text_primary))
             .width(Length::Fill)
             .padding(14)
             .style(theme::inner_glass_card),
@@ -1308,7 +1360,7 @@ fn view_error<'a>(app: &'a InstallerApp, err: &'a str) -> Element<'a, Message> {
                 text(lang.t("Đóng", "Close"))
                     .size(12.5)
                     .font(theme::ui_semibold())
-                    .color(theme::TEXT_DARK)
+                    .color(p.text_on_cta)
             )
             .padding([9, 20])
             .style(theme::luminous_white_cta)
@@ -1319,19 +1371,26 @@ fn view_error<'a>(app: &'a InstallerApp, err: &'a str) -> Element<'a, Message> {
     .into()
 }
 
-fn pill_tag<'a>(label: &'a str) -> Element<'a, Message> {
+fn pill_tag<'a>(p: theme::StudioPalette, label: &'a str) -> Element<'a, Message> {
+    let (bg, border_c) = if p.is_light {
+        (
+            Color::from_rgba(0.11, 0.10, 0.14, 0.055),
+            Color::from_rgba(0.11, 0.10, 0.14, 0.12),
+        )
+    } else {
+        (
+            Color::from_rgba(1.0, 1.0, 1.0, 0.08),
+            Color::from_rgba(1.0, 1.0, 1.0, 0.16),
+        )
+    };
     container(
         text(label)
             .size(11)
             .font(theme::mono_medium())
-            .color(theme::TEXT_SECONDARY),
+            .color(p.text_secondary),
     )
     .padding([4, 10])
-    .style(theme::badge_pill(
-        Color::from_rgba(1.0, 1.0, 1.0, 0.08),
-        Color::from_rgba(1.0, 1.0, 1.0, 0.16),
-        theme::TEXT_SECONDARY,
-    ))
+    .style(theme::badge_pill(bg, border_c, p.text_secondary))
     .into()
 }
 
@@ -1445,7 +1504,7 @@ fn main() -> iced::Result {
     iced::application(boot, update, view)
         .title(title)
         .subscription(subscription)
-        .theme(Theme::Dark)
+        .theme(app_theme)
         .font(include_bytes!("../../../assets/fonts/Inter-Regular.ttf"))
         .font(include_bytes!("../../../assets/fonts/Inter-Medium.ttf"))
         .font(include_bytes!("../../../assets/fonts/Inter-SemiBold.ttf"))
